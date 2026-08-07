@@ -34,7 +34,6 @@ export function emptyProfile(userIdHash = "local"): Profile {
       quiz_correct: 0,
     },
     optimization_log: [],
-    pinned_mode: null,
     pending_clarification: null,
   };
 }
@@ -64,8 +63,6 @@ export function migrateV1ToV2(p: any): Profile {
     quiz_correct: 0,
   };
   p.optimization_log = p.optimization_log ?? [];
-  // v2.2 fields
-  p.pinned_mode = p.pinned_mode ?? null;
   p.pending_clarification = p.pending_clarification ?? null;
   return p as Profile;
 }

@@ -195,6 +195,12 @@ export const api = {
       `/api/conversations/${id}/activate`,
       {},
     ),
+  setConversationMode: (id: string, mode: ModeGrid | null) =>
+    requestJSON<unknown>(
+      `/api/conversations/${id}/mode`,
+      "PATCH",
+      { mode },
+    ),
   learned: (signal?: AbortSignal) =>
     getJSON<
       ApiState["learned_preferences"] & { summary: string }

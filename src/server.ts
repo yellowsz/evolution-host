@@ -48,6 +48,7 @@ import {
   renameConversation,
   deleteConversation,
   setActive,
+  setConversationMode,
   loadConversation,
   appendTurn,
   activeConversationId,
@@ -97,6 +98,29 @@ function applyModePrefix(
   const m = content.match(MODE_PREFIX_RE);
   if (m && m[1] === mode) return { content };
   return { content: `${mode} ${content}` };
+}
+
+/**
+ * v2.3: Resolve the effective mode for an outgoing message.
+ * Priority: explicit mode in request body → active conv pinned_mode
+ * → undefined (let model decide). Also handles pin-on-send side-effect.
+ */
+function resolveEffectiveMode(
+  explicitMode: ModeGrid | undefined,
+): { mode: ModeGrid | undefined; pinned: boolean } {
+  const aid = activeConversationId();
+  if (explicitMode) {
+    const conv = getConversation(aid);
+    if (conv && conv.pinned_mode !== explicitMode) {
+      setConversationMode(aid, explicitMode);
+    }
+    return { mode: explicitMode, pinned: true };
+  }
+  const conv = getConversation(aid);
+  if (conv?.pinned_mode) {
+    return { mode: conv.pinned_mode, pinned: false };
+  }
+  return { mode: undefined, pinned: false };
 }
 
 // ─── JSONL reader ────────────────────────────────────────────────
@@ -200,6 +224,30 @@ export function createApp(opts: { state?: HostState } = {}) {
     }
   });
 
+  // v2.3: set / clear per-conversation pinned mode.
+  // Body: { mode: "A🟢" | ... | null }
+  app.patch("/api/conversations/:id/mode", (req: Request, res: Response) => {
+    const { mode } = (req.body ?? {}) as { mode?: unknown };
+    if (
+      mode !== null &&
+      mode !== undefined &&
+      !ALL_MODES.includes(mode as ModeGrid)
+    ) {
+      return res
+        .status(400)
+        .json({ error: `mode 必须是 ${ALL_MODES.join("/")} 之一 或 null` });
+    }
+    try {
+      const meta = setConversationMode(
+        req.params.id,
+        mode === undefined ? null : (mode as ModeGrid | null),
+      );
+      res.json(meta);
+    } catch (e) {
+      return res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
   // GET /api/conversations/:id/export.md — returns the conversation as
   // markdown suitable for download / paste into another tool.
   app.get("/api/conversations/:id/export.md", (req, res) => {
@@ -228,14 +276,17 @@ export function createApp(opts: { state?: HostState } = {}) {
   app.get("/api/state", (_req, res) => {
     const p = state.profile;
     const learned = summarize(p, readDiagnostics());
+    const aid = activeConversationId();
+    const activeConv = getConversation(aid);
+    const pinnedMode = activeConv?.pinned_mode ?? null;
     res.json({
       apiMode: getBackendMode(),
       model: getActiveModel(),
       modeGrid: p.mode_grid,
-      // v2.2: the active mode in use = pinned (user explicit) else
-      // profile default. Frontend renders the active badge from this.
-      activeMode: p.pinned_mode ?? p.mode_grid,
-      pinnedMode: p.pinned_mode,
+      // v2.3: active mode comes from the active conversation's pin
+      activeMode: pinnedMode ?? p.mode_grid,
+      pinnedMode,
+      conversationId: aid,
       interactionCount: p.interaction_count,
       newUser: p.new_user,
       calibrationPending: p.calibration_pending,
@@ -319,20 +370,13 @@ export function createApp(opts: { state?: HostState } = {}) {
           .status(400)
           .json({ error: `mode 必须是 ${ALL_MODES.join("/")} 之一` });
       }
-      // v2.2: when user explicitly sends a mode, PIN it. The pinned
-      // mode survives reload and suppresses self-optimize auto-switching
-      // (see src/self-optimize.ts).
-      if (mode !== undefined) {
-        const m = mode as ModeGrid;
-        if (state.profile.pinned_mode !== m) {
-          state.profile.pinned_mode = m;
-          saveProfile(state.profile);
-        }
-      }
+      // v2.3: resolve effective mode (explicit > per-conv pin > none)
+      // and persist the pin side-effect.
+      const { mode: effectiveMode } = resolveEffectiveMode(mode as ModeGrid);
       const { content: finalContent } = applyModePrefix(
         state,
         content,
-        mode as ModeGrid,
+        effectiveMode,
       );
       const prevOptLen = state.profile.optimization_log.length;
 
@@ -391,14 +435,8 @@ export function createApp(opts: { state?: HostState } = {}) {
         error: `mode 必须是 ${ALL_MODES.join("/")} 之一`,
       });
     }
-    // v2.2: same pin-on-send contract as /api/message.
-    if (mode !== undefined) {
-      const m = mode as ModeGrid;
-      if (state.profile.pinned_mode !== m) {
-        state.profile.pinned_mode = m;
-        saveProfile(state.profile);
-      }
-    }
+    // v2.3: same per-conv pin-on-send contract as /api/message.
+    resolveEffectiveMode(mode as ModeGrid);
     const { content: finalContent } = applyModePrefix(
       state,
       content,

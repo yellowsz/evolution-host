@@ -37,7 +37,7 @@ import {
 } from "./keywords.js";
 import { appendEnrichedLog } from "./log-format.js";
 import { extractRCTO, addPrompt } from "./prompt-library.js";
-import { activeConversationId } from "./conversations.js";
+import { activeConversationId, getConversation } from "./conversations.js";
 import {
   loadProviderConfig,
   getActiveProviderInfo,
@@ -243,14 +243,18 @@ export async function onUserMessage(
   const detectedMode = detectModeFromReply(reply);
   // Snapshot optimization_log length to detect any newly-pushed entries.
   const logLenBefore = profile.optimization_log.length;
-  const { announcement } = observeAndOptimize(profile, {
-    hurry,
-    engaged,
-    accepted,
-    modified,
-    quiz_correct: false,
-    mode: detectedMode,
-  });
+  const { announcement } = observeAndOptimize(
+    profile,
+    {
+      hurry,
+      engaged,
+      accepted,
+      modified,
+      quiz_correct: false,
+      mode: detectedMode,
+    },
+    activeConvPinnedMode(),
+  );
   if (announcement && !reply.includes("当前模式")) {
     reply = reply + "\n\n> 💡 " + announcement;
   }
@@ -305,6 +309,15 @@ function lastAssistantMessage(state: HostState): string | undefined {
     }
   }
   return undefined;
+}
+
+/**
+ * v2.3: pin lookup for the active conversation. Returned to
+ * self-optimize so it can skip auto-switching when the user has
+ * explicitly pinned a mode for this conversation.
+ */
+function activeConvPinnedMode(): ModeGrid | null {
+  return getConversation(activeConversationId())?.pinned_mode ?? null;
 }
 
 /** Best-effort: figure out which mode the mock reply came from. */

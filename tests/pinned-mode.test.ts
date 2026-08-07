@@ -1,16 +1,14 @@
 // tests/pinned-mode.test.ts
-// v2.2: user-pinned mode is sticky across messages AND reloads.
+// v2.3: user-pinned mode is per-conversation. Each conversation owns
+// its own pinned_mode field in the registry, so:
 //
-// These tests prove the three pillars of the contract:
+// 1. Sending mode=A🟢 on conv X pins X only — switching to conv Y
+//    starts fresh (Y's pinned_mode is null until the user pins it).
 //
-// 1. Sending with `mode: X` PINS X — subsequent turns without a mode
-//    still get X applied (via the front-end remembering, or via the
-//    next send picking up the pinned value).
-//
-// 2. pinned_mode SUPPRESSES self-optimize's auto-switching — even after
-//    3+ hurry signals, the mode stays at the pinned value. Counters
-//    still bump (so the user can see the signal in learned panel) but
-//    profile.mode_grid is NOT changed.
+// 2. pinned_mode SUPPRESSES self-optimize's auto-switching on that
+//    conversation — even after 3+ hurry signals, mode_grid stays.
+//    Counters still bump (so the user can see "you've said 赶时间 5
+//    times since pinning A🟢") but mode_grid is NOT changed.
 //
 // 3. pinned_mode survives a server restart (file-based persistence).
 
@@ -23,168 +21,221 @@ import {
   saveProfile,
   emptyProfile,
 } from "../src/profile.js";
+import {
+  createConversation,
+  setConversationMode,
+  getConversation,
+  getRegistry,
+} from "../src/conversations.js";
 import { observeAndOptimize } from "../src/self-optimize.js";
 
 const PROFILE_FILE = "data/profile.json";
+const REGISTRY_FILE = "data/conversations.json";
 
 beforeEach(() => {
   if (!existsSync("data")) mkdirSync("data", { recursive: true });
-  // Start with a clean profile each test
-  try {
-    rmSync(PROFILE_FILE);
-  } catch {
-    /* noop */
+  for (const f of [PROFILE_FILE, REGISTRY_FILE]) {
+    try {
+      rmSync(f);
+    } catch {
+      /* noop */
+    }
   }
 });
 
 afterEach(() => {
-  try {
-    rmSync(PROFILE_FILE);
-  } catch {
-    /* noop */
+  for (const f of [PROFILE_FILE, REGISTRY_FILE]) {
+    try {
+      rmSync(f);
+    } catch {
+      /* noop */
+    }
   }
 });
 
-// ── 1. Send-with-mode persists pinned_mode ──────────────────────
+// ── 1. Send-with-mode pins the ACTIVE conv, not all convs ────────
 
-describe("pinned_mode contract: send → pin", () => {
-  it("sending mode=A🟢 pins A🟢 to profile", async () => {
+describe("per-conv pinned_mode contract: send → pin", () => {
+  it("sending mode=A🟢 on conv X pins X only", async () => {
     const app = createApp();
+    // Create conv A first
+    const a = createConversation("A");
+    createConversation("B");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
     await request(app)
       .post("/api/message")
       .send({ content: "hi", mode: "A🟢" })
       .expect(200);
 
-    const onDisk = JSON.parse(readFileSync(PROFILE_FILE, "utf-8"));
-    expect(onDisk.pinned_mode).toBe("A🟢");
+    const reg = getRegistry();
+    const convA = reg.conversations.find((c) => c.id === a.id)!;
+    const convOther = reg.conversations.find((c) => c.id !== a.id)!;
+    expect(convA.pinned_mode).toBe("A🟢");
+    expect(convOther.pinned_mode).toBeNull();
   });
 
-  it("sending mode=B🟡 pins B🟡 — switching overrides previous pin", async () => {
+  it("sending mode=B🟡 on same conv overrides previous pin", async () => {
     const app = createApp();
+    const a = createConversation("A");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
     await request(app).post("/api/message").send({ content: "hi", mode: "A🟢" });
     await request(app).post("/api/message").send({ content: "go", mode: "B🟡" });
 
-    const onDisk = JSON.parse(readFileSync(PROFILE_FILE, "utf-8"));
-    expect(onDisk.pinned_mode).toBe("B🟡");
+    const reg = getRegistry();
+    const convA = reg.conversations.find((c) => c.id === a.id)!;
+    expect(convA.pinned_mode).toBe("B🟡");
   });
 
   it("sending WITHOUT mode does NOT change pinned_mode", async () => {
     const app = createApp();
+    const a = createConversation("A");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
     await request(app).post("/api/message").send({ content: "hi", mode: "B🟢" });
     await request(app).post("/api/message").send({ content: "next turn" });
-    // Second send had no mode → pinned_mode must remain B🟢 (not null,
-    // not the auto-detected mode of the reply).
-    const onDisk = JSON.parse(readFileSync(PROFILE_FILE, "utf-8"));
-    expect(onDisk.pinned_mode).toBe("B🟢");
+    const reg = getRegistry();
+    const convA = reg.conversations.find((c) => c.id === a.id)!;
+    expect(convA.pinned_mode).toBe("B🟢");
   });
 
-  it("/api/state exposes pinnedMode field", async () => {
+  it("/api/state exposes pinnedMode of ACTIVE conversation only", async () => {
     const app = createApp();
+    const a = createConversation("A");
+    createConversation("B");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
     await request(app).post("/api/message").send({ content: "hi", mode: "B🟡" });
     const r = await request(app).get("/api/state").expect(200);
     expect(r.body.pinnedMode).toBe("B🟡");
-    // activeMode = pinnedMode ?? mode_grid
     expect(r.body.activeMode).toBe("B🟡");
   });
 
-  it("activeMode falls back to mode_grid when no pin", async () => {
+  it("bad mode value rejected with 400, registry NOT touched", async () => {
     const app = createApp();
-    const r = await request(app).get("/api/state").expect(200);
-    expect(r.body.pinnedMode).toBeNull();
-    // activeMode should equal mode_grid (which defaults to A🟢)
-    expect(r.body.activeMode).toBe(r.body.modeGrid);
-  });
-
-  it("bad mode value rejected with 400, profile NOT touched", async () => {
-    const app = createApp();
+    const a = createConversation("A");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
     const res = await request(app)
       .post("/api/message")
       .send({ content: "hi", mode: "openai" });
     expect(res.status).toBe(400);
-    // File should NOT have been created with pinned_mode set to anything
-    if (existsSync(PROFILE_FILE)) {
-      const onDisk = JSON.parse(readFileSync(PROFILE_FILE, "utf-8"));
-      expect(onDisk.pinned_mode).toBeNull();
-    }
+    const reg = getRegistry();
+    const convA = reg.conversations.find((c) => c.id === a.id)!;
+    expect(convA.pinned_mode).toBeNull();
+  });
+
+  it("PATCH /api/conversations/:id/mode sets and clears", async () => {
+    const app = createApp();
+    const a = createConversation("A");
+    await request(app)
+      .patch(`/api/conversations/${a.id}/mode`)
+      .send({ mode: "B🟢" })
+      .expect(200);
+    expect(getConversation(a.id)?.pinned_mode ?? getRegistry().conversations.find((c) => c.id === a.id)!.pinned_mode).toBe("B🟢");
+
+    await request(app)
+      .patch(`/api/conversations/${a.id}/mode`)
+      .send({ mode: null })
+      .expect(200);
+    expect(getRegistry().conversations.find((c) => c.id === a.id)!.pinned_mode).toBeNull();
+  });
+
+  it("Pinned mode is INDEPENDENT across conversations", async () => {
+    const app = createApp();
+    const a = createConversation("A");
+    const b = createConversation("B");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
+    await request(app).post("/api/message").send({ content: "a1", mode: "A🟢" });
+    await request(app).post("/api/conversations/" + b.id + "/activate");
+    await request(app).post("/api/message").send({ content: "b1", mode: "B🟡" });
+
+    const reg = getRegistry();
+    expect(reg.conversations.find((c) => c.id === a.id)!.pinned_mode).toBe("A🟢");
+    expect(reg.conversations.find((c) => c.id === b.id)!.pinned_mode).toBe("B🟡");
+  });
+
+  it("effective mode falls back to conv pin when send omits mode", async () => {
+    const app = createApp();
+    const a = createConversation("A");
+    await request(app).post("/api/conversations/" + a.id + "/activate");
+    // First send: explicit mode — pins A🟢
+    await request(app).post("/api/message").send({ content: "x", mode: "A🟢" });
+    // Second send: no mode → server should use pinned A🟢
+    const r = await request(app)
+      .post("/api/message")
+      .send({ content: "y" })
+      .expect(200);
+    // The reply should be from mode A🟢 (asserted via mode_used field).
+    expect(r.body.mode_used).toBe("A🟢");
   });
 });
 
 // ── 2. pinned_mode suppresses self-optimize auto-switching ──────
 
-describe("pinned_mode contract: self-optimize respects it", () => {
-  it("3 hurry signals DO NOT change pinned mode from A🟢 → B🟡", () => {
+describe("per-conv pinned_mode contract: self-optimize respects it", () => {
+  it("3 hurry signals DO NOT change mode_grid when conv pinned", () => {
     const profile = emptyProfile();
-    profile.pinned_mode = "A🟢";
-    profile.behavior_stats.hurry_signals = 2; // one more turn = 3 → would normally trigger B🟡
-
-    observeAndOptimize(profile, {
-      hurry: true,
-      engaged: false,
-      accepted: false,
-      modified: false,
-      quiz_correct: false,
-      mode: "A🟢",
-    });
-
-    // Counter bumped...
-    expect(profile.behavior_stats.hurry_signals).toBe(3);
-    // ...but mode NOT switched (would have been without pin)
-    expect(profile.mode_grid).toBe("A🟢");
-    expect(profile.pinned_mode).toBe("A🟢");
-    // optimization_log should NOT have a mode-shift entry
-    expect(profile.optimization_log).toHaveLength(0);
-  });
-
-  it("3 engaged signals DO NOT change pinned mode from B🟡 → A🟢", () => {
-    const profile = emptyProfile();
-    profile.mode_grid = "B🟡"; // baseline before pinning
-    profile.pinned_mode = "B🟡";
-    profile.behavior_stats.engaged_answers = 2;
-
-    observeAndOptimize(profile, {
-      hurry: false,
-      engaged: true,
-      accepted: false,
-      modified: false,
-      quiz_correct: false,
-      mode: "B🟡",
-    });
-
-    expect(profile.behavior_stats.engaged_answers).toBe(3);
-    expect(profile.mode_grid).toBe("B🟡");
-    expect(profile.pinned_mode).toBe("B🟡");
-  });
-
-  it("WITHOUT pin, 3 hurry signals DO auto-switch A🟢 → B🟡 (sanity check)", () => {
-    const profile = emptyProfile();
-    profile.pinned_mode = null;
-    profile.behavior_stats.hurry_signals = 2;
-
-    observeAndOptimize(profile, {
-      hurry: true,
-      engaged: false,
-      accepted: false,
-      modified: false,
-      quiz_correct: false,
-      mode: "A🟢",
-    });
-
-    expect(profile.mode_grid).toBe("B🟡");
-  });
-
-  it("counters still bump even when pinned (user can see 'you've been hurry 5× since pinning A🟢')", () => {
-    const profile = emptyProfile();
-    profile.pinned_mode = "A🟢";
-
-    for (let i = 0; i < 5; i++) {
-      observeAndOptimize(profile, {
+    // v2.3: simulate the call site where activeConvPinnedMode is passed
+    observeAndOptimize(
+      profile,
+      {
         hurry: true,
         engaged: false,
         accepted: false,
         modified: false,
         quiz_correct: false,
         mode: "A🟢",
-      });
+      },
+      "A🟢", // ← pinned
+    );
+
+    expect(profile.behavior_stats.hurry_signals).toBe(1);
+    // ...but for 3 we need more signals
+    for (let i = 0; i < 2; i++) {
+      observeAndOptimize(
+        profile,
+        {
+          hurry: true,
+          engaged: false,
+          accepted: false,
+          modified: false,
+          quiz_correct: false,
+          mode: "A🟢",
+        },
+        "A🟢",
+      );
+    }
+    expect(profile.behavior_stats.hurry_signals).toBe(3);
+    expect(profile.mode_grid).toBe("A🟢");
+    expect(profile.optimization_log).toHaveLength(0);
+  });
+
+  it("WITHOUT pin, 3 hurry signals DO auto-switch (sanity)", () => {
+    const profile = emptyProfile();
+    profile.behavior_stats.hurry_signals = 2;
+    observeAndOptimize(profile, {
+      hurry: true,
+      engaged: false,
+      accepted: false,
+      modified: false,
+      quiz_correct: false,
+      mode: "A🟢",
+    });
+    expect(profile.mode_grid).toBe("B🟡");
+  });
+
+  it("counters still bump even when pinned", () => {
+    const profile = emptyProfile();
+    for (let i = 0; i < 5; i++) {
+      observeAndOptimize(
+        profile,
+        {
+          hurry: true,
+          engaged: false,
+          accepted: false,
+          modified: false,
+          quiz_correct: false,
+          mode: "A🟢",
+        },
+        "A🟢",
+      );
     }
     expect(profile.behavior_stats.hurry_signals).toBe(5);
     expect(profile.mode_grid).toBe("A🟢");
@@ -193,62 +244,55 @@ describe("pinned_mode contract: self-optimize respects it", () => {
 
 // ── 3. pinned_mode survives reload ──────────────────────────────
 
-describe("pinned_mode contract: persistence across restart", () => {
-  it("write pinned_mode → reload → still there", () => {
-    const profile = emptyProfile();
-    profile.pinned_mode = "B🟢";
-    saveProfile(profile);
-
-    const loaded = loadProfile();
-    expect(loaded.pinned_mode).toBe("B🟢");
+describe("per-conv pinned_mode contract: persistence", () => {
+  it("setConversationMode persists to disk", () => {
+    const a = createConversation("A");
+    setConversationMode(a.id, "B🟢");
+    const onDisk = JSON.parse(readFileSync(REGISTRY_FILE, "utf-8"));
+    expect(onDisk.conversations[0].pinned_mode).toBe("B🟢");
   });
 
-  it("old profile without pinned_mode field migrates with null default", () => {
-    // Hand-write a v2.1 profile (no pinned_mode) — migration should add null
+  it("registry without pinned_mode field migrates with null", () => {
     writeFileSync(
-      PROFILE_FILE,
+      REGISTRY_FILE,
       JSON.stringify({
-        schema_version: 2,
-        user_id_hash: "local",
-        created_at: "2026-01-01",
-        updated_at: "2026-01-01",
-        skill: {},
-        style: { verbosity: "balanced", lang: "auto", examples: "balanced", tone: "direct" },
-        learning: { preference: "mixed", proactivity: "balanced" },
-        blindspots: [],
-        experience: [],
-        project_lessons: [],
-        locked_modules: [],
-        milestones: [],
-        interaction_count: 0,
-        calibration_pending: false,
-        new_user: true,
-        mode_grid: "A🟢",
-        behavior_stats: { hurry_signals: 0, engaged_answers: 0, accepted: 0, modified: 0, quiz_correct: 0 },
-        optimization_log: [],
-        pending_clarification: null,
-        // ← NO pinned_mode key
+        active_id: "c-1",
+        conversations: [
+          { id: "c-1", title: "Old", created_at: "x", updated_at: "x" },
+        ],
       }),
     );
-    const loaded = loadProfile();
-    expect(loaded.pinned_mode).toBeNull();
+    // Trigger load by calling createConversation (which calls loadRegistry)
+    createConversation("New");
+    const reg = getRegistry();
+    // c-1 should have pinned_mode: null after migration
+    const c1 = reg.conversations.find((c) => c.id === "c-1")!;
+    expect(c1.pinned_mode).toBeNull();
   });
 
   it("a fresh server instance reads pinned_mode from disk", async () => {
-    // First "session"
     {
       const app = createApp();
+      const a = createConversation("A");
+      await request(app).post("/api/conversations/" + a.id + "/activate");
       await request(app)
         .post("/api/message")
         .send({ content: "hi", mode: "A🟡" })
         .expect(200);
     }
-    // Second "session" — different in-memory state, same disk
     {
       const app = createApp();
       const r = await request(app).get("/api/state").expect(200);
       expect(r.body.pinnedMode).toBe("A🟡");
       expect(r.body.activeMode).toBe("A🟡");
     }
+  });
+});
+
+// ── 4. Helper: setConversationMode direct test ─────────────────
+
+describe("setConversationMode", () => {
+  it("throws on unknown id", () => {
+    expect(() => setConversationMode("nope", "A🟢")).toThrow();
   });
 });

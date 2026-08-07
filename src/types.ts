@@ -92,14 +92,6 @@ export interface Profile {
   behavior_stats: BehaviorStats;
   optimization_log: OptimizationEntry[];
 
-  // ─── v2.2 user-pinned mode ───
-  // When set, the user has explicitly chosen a mode by clicking a button.
-  // Sticks across messages AND reloads. While pinned, self-optimize's
-  // auto-switching is suppressed (user intent > heuristic). null = no
-  // explicit lock — host follows profile.mode_grid (and self-optimize
-  // can tune it).
-  pinned_mode: ModeGrid | null;
-
   // ─── v3.1 scenario tracking ───
   pending_clarification: PendingClarification | null;
 }

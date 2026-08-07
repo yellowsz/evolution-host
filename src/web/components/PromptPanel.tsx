@@ -18,14 +18,16 @@ export function PromptPanel({
   hasRCTO,
   defaultMode,
   onSend,
+  onClearPin,
   onStop,
 }: {
   pending: boolean;
   streaming: boolean;
   hasRCTO?: boolean;
-  /** Initial mode (e.g. profile.pinned_mode from /api/state). null = no pin. */
+  /** Initial mode (e.g. pinned_mode of active conv from /api/state). */
   defaultMode?: ModeGrid | null;
   onSend: (content: string, mode?: ModeGrid) => void;
+  onClearPin?: () => void;
   onStop?: () => void;
 }) {
   const [activeMode, setActiveMode] = useState<ModeGrid | null>(
@@ -84,8 +86,8 @@ export function PromptPanel({
     const trimmed = text.trim();
     if (!trimmed || disabled) return;
     onSend(trimmed, activeMode ?? undefined);
-    // v2.2: do NOT reset activeMode here — the user's choice is sticky
-    // until they pick another mode or hit ✕.
+    // v2.3: do NOT reset activeMode here — the per-conv pin keeps the
+    // mode sticky for next message too.
     setText("");
   }
 
@@ -119,8 +121,11 @@ export function PromptPanel({
         <button
           className="mode-btn mode-clear"
           disabled={disabled || !activeMode}
-          onClick={() => setActiveMode(null)}
-          title="解除锁定，让系统根据行为自动判定模式（自优化会接管）"
+          onClick={() => {
+            setActiveMode(null);
+            onClearPin?.();
+          }}
+          title="解除本会话的模式锁定；自优化会接管并按信号切档"
         >
           ✕
         </button>

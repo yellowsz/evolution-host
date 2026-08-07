@@ -14,7 +14,7 @@ import {
   unlinkSync,
 } from "fs";
 import { createHash, randomUUID } from "crypto";
-import type { Message } from "./types.js";
+import type { Message, ModeGrid } from "./types.js";
 
 const REGISTRY_PATH = "data/conversations.json";
 
@@ -23,6 +23,13 @@ export interface ConversationMeta {
   title: string;
   created_at: string;
   updated_at: string;
+  /**
+   * v2.3: per-conversation user-pinned mode. When set, every send in
+   * this conversation uses this mode (unless the user explicitly sends
+   * a different mode in the request body). Survives reload, isolated
+   * per conversation.
+   */
+  pinned_mode: ModeGrid | null;
 }
 
 export interface ConversationRegistry {
@@ -47,6 +54,7 @@ export function createConversation(title?: string): ConversationMeta {
     title: title?.trim() || defaultTitle(now, reg.conversations.length + 1),
     created_at: now,
     updated_at: now,
+    pinned_mode: null,
   };
   reg.conversations.unshift(meta);
   reg.active_id = id;
@@ -72,6 +80,25 @@ export function renameConversation(id: string, title: string): ConversationMeta 
   const c = reg.conversations.find((c) => c.id === id);
   if (!c) throw new Error(`conversation ${id} not found`);
   c.title = title.trim() || c.title;
+  c.updated_at = new Date().toISOString();
+  saveRegistry(reg);
+  return c;
+}
+
+/**
+ * Set or clear the per-conversation pinned mode.
+ * - mode === null  → unpin (revert to profile.mode_grid for this conv)
+ * - mode ∈ enum    → pin
+ * Returns the updated meta, or throws if id not found.
+ */
+export function setConversationMode(
+  id: string,
+  mode: ModeGrid | null,
+): ConversationMeta {
+  const reg = loadRegistry();
+  const c = reg.conversations.find((c) => c.id === id);
+  if (!c) throw new Error(`conversation ${id} not found`);
+  c.pinned_mode = mode;
   c.updated_at = new Date().toISOString();
   saveRegistry(reg);
   return c;
@@ -158,7 +185,19 @@ function loadRegistry(): ConversationRegistry {
     return runMigration();
   }
   try {
-    return JSON.parse(readFileSync(REGISTRY_PATH, "utf-8")) as ConversationRegistry;
+    const raw = JSON.parse(readFileSync(REGISTRY_PATH, "utf-8")) as ConversationRegistry;
+    // v2.3 migration: ensure pinned_mode field on every conversation
+    if (raw?.conversations && Array.isArray(raw.conversations)) {
+      const convs = raw.conversations as unknown as Array<
+        Record<string, unknown>
+      >;
+      for (const c of convs) {
+        if (c && typeof c === "object" && !("pinned_mode" in c)) {
+          c.pinned_mode = null;
+        }
+      }
+    }
+    return raw;
   } catch {
     // corrupted file — treat as fresh
     return runMigration();
@@ -250,6 +289,7 @@ export function runMigration(): ConversationRegistry {
         title: "Default",
         created_at: now,
         updated_at: now,
+        pinned_mode: null,
       },
     ],
   };

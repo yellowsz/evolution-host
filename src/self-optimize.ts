@@ -33,6 +33,7 @@ interface SignalInput {
 export function observeAndOptimize(
   profile: Profile,
   signal: SignalInput,
+  pinnedMode: ModeGrid | null = null,
 ): { announcement: string | null; newProfile: Profile } {
   // bump counters
   if (signal.hurry) profile.behavior_stats.hurry_signals += 1;
@@ -43,11 +44,11 @@ export function observeAndOptimize(
 
   // ─── check for mode-change signals ───
   const oldModeBeforeShift = profile.mode_grid;
-  // v2.2: if user has explicitly pinned a mode, skip auto-switching.
-  // User intent > heuristic. We still bump the counters so the user can
-  // see "you've said 赶时间 5 times since pinning A🟢" in the learned
-  // panel — but we don't silently change the mode.
-  const announcement = profile.pinned_mode
+  // v2.3: if the active conversation has an explicit pin, skip
+  // auto-switching. User intent > heuristic. Counters still bump so
+  // the user can see "you've said 赶时间 5 times since pinning A🟢" in
+  // the learned panel — but we don't silently change the mode.
+  const announcement = pinnedMode
     ? null
     : checkModeShift(profile, signal.mode);
   if (announcement) {

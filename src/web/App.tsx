@@ -196,6 +196,17 @@ export function App() {
     [activeId],
   );
 
+  const handleUnpinMode = useCallback(async () => {
+    if (!activeId) return;
+    try {
+      await api.setConversationMode(activeId, null);
+      const st = await api.state();
+      setState(st);
+    } catch (e) {
+      console.error("unpin failed", e);
+    }
+  }, [activeId]);
+
   const handleRenameConversation = useCallback(
     async (id: string, title: string) => {
       await api.renameConversation(id, title);
@@ -357,6 +368,7 @@ export function App() {
             hasRCTO={hasRCTO}
             defaultMode={state?.pinnedMode ?? null}
             onSend={(text, mode) => send(text, mode)}
+            onClearPin={handleUnpinMode}
             onStop={() => {
               streamHandleRef.current?.cancel();
               setStreaming(null);
