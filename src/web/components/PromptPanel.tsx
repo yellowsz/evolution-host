@@ -8,7 +8,7 @@
 
 import { useEffect } from "react";
 import { useState } from "react";
-import { MODES } from "../lib/api";
+import { MODES, api, type RctoTemplate } from "../lib/api";
 import type { ModeGrid } from "../../types";
 import { MODE_DESC } from "../lib/i18n";
 
@@ -32,7 +32,21 @@ export function PromptPanel({
     defaultMode ?? null,
   );
   const [text, setText] = useState("");
+  const [templates, setTemplates] = useState<RctoTemplate[]>([]);
+  const [templateOpen, setTemplateOpen] = useState<RctoTemplate | null>(null);
   const disabled = pending || streaming;
+
+  // Load built-in templates once on mount
+  useEffect(() => {
+    const ctl = new AbortController();
+    api
+      .rctoTemplates(ctl.signal)
+      .then((r) => setTemplates(r.templates))
+      .catch(() => {
+        /* ignore */
+      });
+    return () => ctl.abort();
+  }, []);
 
   // Sync local state with prop (e.g. after a /api/state refresh following
   // self-optimize or a settings change).
@@ -110,6 +124,16 @@ export function PromptPanel({
         >
           ✕
         </button>
+        {templates.length > 0 && (
+          <button
+            className="template-btn"
+            disabled={disabled}
+            onClick={() => setTemplateOpen(templates[0])}
+            title="从 R-C-T-O 模板开始：预置 API 设计 / UI 组件 / DB schema / 数据流水线 / CI 流水线 5 种"
+          >
+            📋 模板
+          </button>
+        )}
       </div>
 
       <div className="input-row">
@@ -140,6 +164,126 @@ export function PromptPanel({
             发送
           </button>
         )}
+      </div>
+
+      {templateOpen && (
+        <TemplatePickerModal
+          templates={templates}
+          current={templateOpen}
+          onPick={setTemplateOpen}
+          onCancel={() => setTemplateOpen(null)}
+          onApply={(filled) => {
+            setText(filled);
+            const ta = document.querySelector<HTMLTextAreaElement>(".prompt .textarea");
+            ta?.focus();
+            setTemplateOpen(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── Template Picker Modal ──────────────────────────────────────
+
+function TemplatePickerModal({
+  templates,
+  current,
+  onPick,
+  onCancel,
+  onApply,
+}: {
+  templates: RctoTemplate[];
+  current: RctoTemplate;
+  onPick: (t: RctoTemplate) => void;
+  onCancel: () => void;
+  onApply: (filled: string) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(current.variables.map((v) => [v.key, ""])),
+  );
+
+  function fill(): string {
+    return current.body.replace(/\{\{([A-Z_][A-Z0-9_]*)\}\}/g, (_, k: string) =>
+      values[k]?.trim() ? values[k].trim() : `{{${k}}}`,
+    );
+  }
+
+  function apply() {
+    onApply(fill());
+  }
+
+  return (
+    <div className="settings-backdrop" onClick={onCancel}>
+      <div
+        className="settings-modal template-picker"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="settings-head">
+          <h2>📋 R-C-T-O 模板</h2>
+          <button className="settings-close" onClick={onCancel} aria-label="关闭">
+            ✕
+          </button>
+        </div>
+
+        <div className="settings-body">
+          <div className="template-list">
+            {templates.map((t) => (
+              <button
+                key={t.id}
+                className={`template-item${current.id === t.id ? " active" : ""}`}
+                onClick={() => {
+                  onPick(t);
+                  setValues(
+                    Object.fromEntries(t.variables.map((v) => [v.key, ""])),
+                  );
+                }}
+              >
+                <div className="template-item-title">{t.title}</div>
+                <div className="template-item-desc">{t.description}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="template-form">
+            <h3>{current.title}</h3>
+            <p className="template-help">{current.description}</p>
+            {current.variables.length === 0 ? (
+              <div className="template-help">此模板无变量。</div>
+            ) : (
+              current.variables.map((v) => (
+                <div className="settings-section" key={v.key}>
+                  <label className="settings-label">
+                    <code>{v.key}</code>
+                  </label>
+                  <input
+                    type="text"
+                    className="settings-input"
+                    placeholder={v.description}
+                    value={values[v.key] ?? ""}
+                    onChange={(e) =>
+                      setValues((s) => ({ ...s, [v.key]: e.target.value }))
+                    }
+                  />
+                  <div className="settings-help">{v.description}</div>
+                </div>
+              ))
+            )}
+            <details className="template-preview">
+              <summary>预览（填充后）</summary>
+              <pre>{fill()}</pre>
+            </details>
+          </div>
+        </div>
+
+        <div className="settings-foot">
+          <button className="settings-btn secondary" onClick={onCancel}>
+            取消
+          </button>
+          <button className="settings-btn primary" onClick={apply}>
+            填入输入框
+          </button>
+        </div>
       </div>
     </div>
   );

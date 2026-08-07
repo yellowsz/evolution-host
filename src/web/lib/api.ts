@@ -236,6 +236,10 @@ export const api = {
       "/api/provider/test",
       {},
     ),
+
+  // ── R-C-T-O templates (built-in) ────────────────────────────
+  rctoTemplates: (signal?: AbortSignal) =>
+    getJSON<{ templates: RctoTemplate[] }>("/api/rcto-templates", signal),
   patchProfile: (body: {
     style?: { verbosity?: string; tone?: string; lang?: string };
     learning?: { preference?: string; proactivity?: string };
@@ -381,3 +385,12 @@ export const api = {
 };
 
 export const MODES: ModeGrid[] = ["A🟢", "A🟡", "B🟢", "B🟡"];
+
+/** Built-in R-C-T-O template (parsed from prompts/TEMPLATES/*.md). */
+export interface RctoTemplate {
+  id: string;
+  title: string;
+  description: string;
+  variables: Array<{ key: string; description: string }>;
+  body: string;
+}

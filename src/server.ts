@@ -77,6 +77,7 @@ import {
   AVAILABLE_MODELS,
   type ProviderId,
 } from "./provider-config.js";
+import { listTemplates } from "./rcto-templates.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -600,6 +601,11 @@ export function createApp(opts: { state?: HostState } = {}) {
   app.post("/api/provider/test", async (_req, res) => {
     const result = await testActiveProvider();
     res.json(result);
+  });
+
+  // ── /api/rcto-templates (built-in R-C-T-O templates) ─────────
+  app.get("/api/rcto-templates", (_req, res) => {
+    res.json({ templates: listTemplates() });
   });
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "未找到" }));
