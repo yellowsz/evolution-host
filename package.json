@@ -1,0 +1,46 @@
+{
+  "name": "evolution-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "v2.1 host implementation for the AI 全栈成长伴侣 spec",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --pool=forks --poolOptions.forks.singleFork=true",
+    "test:watch": "vitest --pool=forks --poolOptions.forks.singleFork=true",
+    "demo": "tsx src/demo.ts",
+    "tour": "tsx scripts/guided-tour.ts",
+    "reset": "node scripts/reset-profile.cjs",
+    "cli": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "promote": "tsx src/cli-promote.ts",
+    "web:build": "vite build",
+    "web": "vite build && tsx --env-file=.env src/server.ts",
+    "web:dev": "concurrently -k -n vite,api \"vite\" \"tsx --env-file=.env watch src/server.ts\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.32.0",
+    "express": "4.21.1",
+    "highlight.js": "11.10.0",
+    "js-yaml": "^4.1.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-markdown": "9.0.1",
+    "rehype-highlight": "7.0.0",
+    "remark-gfm": "4.0.0"
+  },
+  "devDependencies": {
+    "@types/express": "4.17.21",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^20.14.0",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@types/supertest": "6.0.2",
+    "@vitejs/plugin-react": "4.3.3",
+    "concurrently": "9.0.1",
+    "supertest": "7.0.0",
+    "tsx": "^4.16.0",
+    "typescript": "^5.4.0",
+    "vite": "5.4.10",
+    "vitest": "^1.6.0"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-server/
+.env
+*.log
+# Per-user runtime data — start fresh on `git clone`
+data/*.json
+data/*.jsonl
+data/conversation-*.jsonl
+# Keep the directory itself
+!data/.gitkeep
+.DS_Store
