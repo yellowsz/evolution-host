@@ -5,9 +5,145 @@
 
 一个本地优先的"提示词生成 + 学习伴侣"——不是聊天机器人，而是一座**提示词工厂**。
 
-![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-297%20passed-brightgreen) ![ci](https://github.com/yellowsz/evolution-host/actions/workflows/ci.yml/badge.svg)
+![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-302%20passed-brightgreen) ![ci](https://github.com/yellowsz/evolution-host/actions/workflows/ci.yml/badge.svg)
 
 **v2.3 新增 18 项** · 🔌 运行时 Provider 配置 · 📦 提示词库 · 💬 多轮追问 · 🧠 全面性 8 维 · 📌 模式锁定（每会话独立） · ⭐ Few-shot 范例 · 📊 R-C-T-O Diff · 💡 自动沉淀 · 📋 Skill 评分 · 🔍 全局搜索 · 🖼️ 图片输入 · 🌙 暗色模式 · ⌨ 快捷键 · 📦 数据导出 · 🔌 Provider 预设 · 🎯 R-C-T-O Linter · 📖 OpenAPI 文档 · 🐳 Docker / Tauri 打包
+
+---
+
+## ✨ 它是什么？
+
+想象一下：你脑子里的需求是"做个登录页"，但交给 LLM 时不知道该写多少上下文、什么格式、什么粒度。
+
+**evolution-host** 是一个**本地优先**的提示词工程工作台：
+
+- 🎯 **结构化产出**：每条回答都是 R-C-T-O 格式（角色 / 上下文 / 任务 / 输出 / 自检清单），可直接喂给任何 LLM
+- 🧠 **教学式陪练**：不是替你写，而是边问边讲，让你学会自己写更好的提示词
+- 🔧 **21 项生产力工具**：模板、Few-shot 范例、自动沉淀、Diff 视图、Linter、快捷键、暗色模式……
+- 💻 **完全本地**：你的提示词、对话、API Key 全在你电脑上，无云依赖
+
+---
+
+## 🎬 5 分钟上手
+
+```bash
+git clone https://github.com/yellowsz/evolution-host.git
+cd evolution-host
+npm install
+npm run web
+# 浏览器打开 http://localhost:3939
+# 第一次会提示「请配置 Provider Key」 → 点右上角 ⚙ 模型设置 → 填 DeepSeek/Anthropic key → 开始用
+```
+
+> 📌 **新用户必须配置自己的 API Key**（DeepSeek 或 Anthropic）。Mock 模式仅供开发者本地调试，不作为新用户体验。
+
+---
+
+## 🎯 21 项功能一览
+
+按"对提升 prompt 质量的影响"排序。每项都有详细的章节解释实现（往下滚）。
+
+### 🏆 核心质量（直接影响 R-C-T-O 输出质量）
+
+| # | 功能 | 一句话解释 |
+|---|---|---|
+| 1 | **🧠 全面性 8 维** | R-C-T-O 必须覆盖需求边界 / 关键约束 / IO 契约 / 边界条件 / 示例 / 验收 / 降级 / 可观测 |
+| 2 | **🎯 R-C-T-O Linter** | 每条输出实时打分 0-100 + 问题诊断，逼模型守 8 维 |
+| 3 | **📋 Skill 评分** | 你显式标技术栈熟练度（React 老手 / Python 新手），host 据此调详略 |
+| 4 | **📦 提示词模板库** | API 设计 / UI 组件 / DB schema / 数据流水线 / CI 流水线 5 个预置模板，冷启动零门槛 |
+| 5 | **⭐ Few-shot 范例** | 你 👍 的 R-C-T-O 自动入库，下次生成时 host 注入到 system prompt，模型模仿你的风格 |
+| 6 | **💬 多轮追问** | 拿到 R-C-T-O 后说"把 X 改成 Y"，host 顺着上下文改而不是重新问 |
+
+### 🔄 对话体验
+
+| # | 功能 | 一句话解释 |
+|---|---|---|
+| 7 | **📊 R-C-T-O Diff** | 修改时高亮显示新旧 R-C-T-O 的差异，方便核对 |
+| 8 | **📌 模式锁定** | 点一次 A🟢 后所有消息都用 A🟢，除非你手动切换；自优化不会偷偷改 |
+| 9 | **💡 自动沉淀** | 👍 高质量 R-C-T-O 时自动写入候选；学习库越用越丰富 |
+| 10 | **🖼️ 图片输入** | 贴截图让 LLM 看图写 R-C-T-O（API 设计 / UI 场景用得上） |
+| 11 | **🔍 全局搜索** | 跨所有会话 + 提示词库搜关键字，找以前的好 prompt |
+
+### ⚙️ 系统能力
+
+| # | 功能 | 一句话解释 |
+|---|---|---|
+| 12 | **🔌 运行时 Provider** | 右上角 ⚙ 设置，DeepSeek / Anthropic / Mock 三家切换，输入框自填 Key，无需重启 |
+| 13 | **🔌 Provider 预设** | 多套配置（家里 / 公司 / staging）一键切换，存到 `data/providers/` |
+| 14 | **📦 数据导出** | 一键打包 profile + 所有会话 + 提示词 + 设置（Key 脱敏）为 JSON |
+| 15 | **🎯 OpenAPI / Swagger UI** | `/api/docs` 看完整 API 文档，自动从路由生成 |
+| 16 | **🐳 Docker / Tauri 打包** | 一键起容器（docker compose up）或打桌面 app |
+
+### 🎨 UX 打磨
+
+| # | 功能 | 一句话解释 |
+|---|---|---|
+| 17 | **🌙 暗色模式** | auto / light / dark 三态切换，跟随系统 + localStorage 持久化 |
+| 18 | **⌨ 11 个快捷键** | `?` 看所有快捷键 · `1/2/3/4` 切模式 · `Ctrl+K` 聚焦输入 · `Ctrl+/` 切主题 |
+| 19 | **🌐 全中文 UI** | 13 个 tab、6 种状态标签、KV 字段、错误消息——全中文化 |
+| 20 | **📊 自优化协议** | host 监听你"赶时间 / 认真作答"等信号，主动建议切模式 |
+| 21 | **🚨 新用户必填 Key** | clone 后打开 → 黄色横幅 + 设置弹窗强制引导填 Key，避免 mock 默认陷阱 |
+
+---
+
+## 📦 4 种使用方式
+
+| 场景 | 命令 | 用途 |
+|---|---|---|
+| **本地开发** | `npm run web:dev` | 后端 + Vite HMR，改前端实时刷新 |
+| **生产 Web** | `npm run web` | 先 vite build 再启服务，<http://localhost:3939> |
+| **Docker 容器** | `docker compose up --build` | 一键起服务，数据挂载到 `evolution-data` volume |
+| **桌面 App** | `cd src-tauri && cargo tauri build` | 打 Windows / macOS / Linux 原生应用（< 10MB） |
+
+---
+
+## 📊 测试覆盖
+
+```
+302 单元 + 集成测试  全部通过
+  8 E2E 浏览器冒烟    全部通过
+ 30 测试文件
+ 21 项功能
+  1 skipped         (evals.test.ts — 需要外部 evolution/ 目录)
+
+CI 流水线：
+  Node 18 + 20 matrix
+  Playwright 浏览器 cache（命中时省 1-2 分钟）
+  PR 自动 typecheck + 单测 + build + E2E
+  失败时上传 playwright-report 截图
+```
+
+---
+
+## 🛡️ 数据安全
+
+- **API Key 永不上传**：`data/provider.json` 和 `.env` 都在 `.gitignore`
+- **数据本地优先**：你的会话 / 提示词 / 沉淀都存在本地 `data/`，不联网
+- **导出时 Key 自动脱敏**：备份 JSON 显示为 `sk-…cdef`，原值不暴露
+- **Provider 测试**：用真 key 之前 `POST /api/provider/test` 探活，失败给详细原因
+
+---
+
+## 🧭 接下来的章节（实现细节）
+
+> 上面的 21 项功能是「是什么」。下面 16 节是「怎么实现」：
+>
+> - [一、它解决什么问题](#一它解决什么问题)
+> - [二、2×2 模式矩阵](#二22-模式矩阵)
+> - [三、安装与运行](#三安装与运行)
+> - [四、你能用它干什么](#四你能用它干什么)
+> - [五、架构](#五架构)
+> - [六、文件树](#六文件树关键部分)
+> - [七、命令行工具](#七命令行工具)
+> - [八、API 一览](#八api-一览http)
+> - [九、自优化协议](#九自优化协议)
+> - [十、设计取舍](#十设计取舍)
+> - [十一、测试](#十一测试)
+> - [十二、踩过的坑](#十二踩过的坑防止你重复掉进去)
+> - [十三、贡献 / 反馈](#十三贡献--反馈)
+> - [十四、v2.2 新功能](#十四v22-新功能)
+> - [十五、v2.2 新增 API 速查](#十五v22-新增-api-速查)
+> - [十六、Changelog](#十六changelog)
 
 ---
 
