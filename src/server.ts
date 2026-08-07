@@ -30,8 +30,8 @@ import {
   onUserMessage,
   onUserMessageStream,
   onUserResponseToCalibration,
-  BACKEND_MODE,
-  ACTIVE_MODEL,
+  getBackendMode,
+  getActiveModel,
   type HostState,
 } from "./host.js";
 import {
@@ -62,6 +62,21 @@ import {
 import { readDiagnostics } from "./log-format.js";
 import { summarize, renderSummary } from "./learned.js";
 import { promoteCandidate } from "./promote.js";
+import {
+  listPrompts,
+  getPrompt,
+  deletePrompt,
+  clearPrompts,
+  exportPromptsAsMarkdown,
+} from "./prompt-library.js";
+import {
+  loadProviderConfig,
+  applyPatch,
+  testActiveProvider,
+  publicView,
+  AVAILABLE_MODELS,
+  type ProviderId,
+} from "./provider-config.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -153,7 +168,7 @@ export function createApp(opts: { state?: HostState } = {}) {
   app.patch("/api/conversations/:id", (req, res) => {
     const { title } = (req.body ?? {}) as { title?: unknown };
     if (typeof title !== "string") {
-      return res.status(400).json({ error: "title (string) required" });
+      return res.status(400).json({ error: "需要提供 title（字符串）" });
     }
     try {
       const meta = renameConversation(req.params.id, title);
@@ -188,7 +203,7 @@ export function createApp(opts: { state?: HostState } = {}) {
   // markdown suitable for download / paste into another tool.
   app.get("/api/conversations/:id/export.md", (req, res) => {
     const meta = getConversation(req.params.id);
-    if (!meta) return res.status(404).json({ error: "not found" });
+    if (!meta) return res.status(404).json({ error: "未找到" });
     const msgs = loadConversation(req.params.id);
     const lines: string[] = [
       `# ${meta.title}`,
@@ -213,8 +228,8 @@ export function createApp(opts: { state?: HostState } = {}) {
     const p = state.profile;
     const learned = summarize(p, readDiagnostics());
     res.json({
-      apiMode: BACKEND_MODE,
-      model: ACTIVE_MODEL,
+      apiMode: getBackendMode(),
+      model: getActiveModel(),
       modeGrid: p.mode_grid,
       interactionCount: p.interaction_count,
       newUser: p.new_user,
@@ -224,6 +239,7 @@ export function createApp(opts: { state?: HostState } = {}) {
       learned_preferences: learned,
       backendKind: "node",
       uptime: Date.now() - bootTime,
+      promptsCount: listPrompts().length,
     });
   });
 
@@ -291,12 +307,12 @@ export function createApp(opts: { state?: HostState } = {}) {
         mode?: unknown;
       };
       if (typeof content !== "string" || content.length === 0) {
-        return res.status(400).json({ error: "content (string) required" });
+        return res.status(400).json({ error: "需要提供 content（字符串）" });
       }
       if (mode !== undefined && !ALL_MODES.includes(mode as ModeGrid)) {
         return res
           .status(400)
-          .json({ error: `mode must be one of ${ALL_MODES.join("/")}` });
+          .json({ error: `mode 必须是 ${ALL_MODES.join("/")} 之一` });
       }
       const { content: finalContent } = applyModePrefix(
         state,
@@ -343,21 +359,21 @@ export function createApp(opts: { state?: HostState } = {}) {
   // Live providers only. Streams tokens as they arrive. Mock /api/message
   // is still used for the mock backend (instant).
   app.post("/api/stream", async (req: Request, res: Response) => {
-    if (BACKEND_MODE === "mock") {
+    if (getBackendMode() === "mock") {
       return res
         .status(400)
-        .json({ error: "/api/stream unavailable for mock backend; use /api/message" });
+        .json({ error: "当前 mock 后端不支持 /api/stream，请用 /api/message" });
     }
     const { content, mode } = req.body as {
       content?: unknown;
       mode?: unknown;
     };
     if (typeof content !== "string" || content.length === 0) {
-      return res.status(400).json({ error: "content (string) required" });
+      return res.status(400).json({ error: "需要提供 content（字符串）" });
     }
     if (mode !== undefined && !ALL_MODES.includes(mode as ModeGrid)) {
       return res.status(400).json({
-        error: `mode must be one of ${ALL_MODES.join("/")}`,
+        error: `mode 必须是 ${ALL_MODES.join("/")} 之一`,
       });
     }
     const { content: finalContent } = applyModePrefix(
@@ -441,7 +457,7 @@ export function createApp(opts: { state?: HostState } = {}) {
       typeof scope !== "string"
     ) {
       return res.status(400).json({
-        error: "conclusion (string), category (string), scope (string) required",
+        error: "需要提供 conclusion / category / scope（字符串）",
       });
     }
     const { id, total } = promoteCandidate({
@@ -472,7 +488,7 @@ export function createApp(opts: { state?: HostState } = {}) {
     if (kind !== "positive" && kind !== "negative") {
       return res
         .status(400)
-        .json({ error: "kind must be 'positive' or 'negative'" });
+        .json({ error: "kind 必须是 positive 或 negative" });
     }
     void msgIndex; // accepted but unused for now
     state.profile.behavior_stats.accepted += kind === "positive" ? 1 : 0;
@@ -498,7 +514,73 @@ export function createApp(opts: { state?: HostState } = {}) {
     res.json(readDiagnostics());
   });
 
-  app.use("/api", (_req, res) => res.status(404).json({ error: "not found" }));
+  // ── /api/prompts (prompt library) ────────────────────────────────
+  app.get("/api/prompts", (_req, res) => {
+    res.json({ entries: listPrompts() });
+  });
+
+  // NOTE: static sub-paths must come BEFORE /api/prompts/:id, otherwise
+  // Express matches ":id" against "export.md" and returns 404 here.
+  app.get("/api/prompts/export.md", (_req, res) => {
+    const md = exportPromptsAsMarkdown();
+    const date = new Date().toISOString().slice(0, 10);
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="prompts-${date}.md"`,
+    );
+    res.send(md);
+  });
+
+  app.post("/api/prompts/clear", (_req, res) => {
+    const removed = clearPrompts();
+    res.json({ ok: true, removed });
+  });
+
+  app.get("/api/prompts/:id", (req, res) => {
+    const p = getPrompt(req.params.id);
+    if (!p) return res.status(404).json({ error: "未找到" });
+    res.json(p);
+  });
+
+  app.delete("/api/prompts/:id", (req, res) => {
+    const ok = deletePrompt(req.params.id);
+    if (!ok) return res.status(404).json({ error: "未找到" });
+    res.json({ ok: true });
+  });
+
+  // ── /api/provider (runtime provider configuration) ───────────
+  // GET   → 返回当前 config（apiKey 脱敏）+ 可用模型列表
+  // PATCH → 应用部分更新；空 apiKey 视为保留旧值
+  // POST /api/provider/test → 用当前 config 探活
+  app.get("/api/provider", (_req, res) => {
+    const cfg = loadProviderConfig();
+    res.json({
+      ...publicView(cfg),
+      availableModels: AVAILABLE_MODELS,
+    });
+  });
+
+  app.get("/api/provider/models", (_req, res) => {
+    res.json({ models: AVAILABLE_MODELS });
+  });
+
+  app.patch("/api/provider", (req: Request, res: Response) => {
+    try {
+      const patch = (req.body ?? {}) as Record<string, unknown>;
+      const next = applyPatch(patch as any);
+      res.json(publicView(next));
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/provider/test", async (_req, res) => {
+    const result = await testActiveProvider();
+    res.json(result);
+  });
+
+  app.use("/api", (_req, res) => res.status(404).json({ error: "未找到" }));
 
   return app;
 }
@@ -515,6 +597,6 @@ if (
   const port = Number(process.env.PORT) || 3939;
   createServer(app).listen(port, () => {
     console.log(`evolution-host · http://localhost:${port}`);
-    console.log(`  backend=${BACKEND_MODE}`);
+    console.log(`  backend=${getBackendMode()} · model=${getActiveModel()}`);
   });
 }

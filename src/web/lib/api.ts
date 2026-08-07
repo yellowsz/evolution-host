@@ -7,6 +7,7 @@ import type {
   OptimizationEntry,
   PendingClarification,
   Profile,
+  PromptEntry,
   ScenarioKey,
 } from "../../types";
 
@@ -17,6 +18,21 @@ export type { Profile } from "../../types";
 export type { BehaviorStats, ModeGrid, OptimizationEntry, PendingClarification, ScenarioKey };
 
 export type Provider = "mock" | "deepseek" | "anthropic";
+export type ProviderId = Provider;
+
+/** Public view of provider config returned by /api/provider */
+export interface ProviderInfoView {
+  provider: ProviderId;
+  model: string;
+  baseUrl?: string;
+  maskedKey: string;
+  hasKey: boolean;
+  updatedAt: string;
+  availableModels: Record<
+    ProviderId,
+    Array<{ id: string; label: string }>
+  >;
+}
 
 export type ChatMessage = {
   role: "user" | "assistant";
@@ -56,6 +72,7 @@ export type ApiState = {
   };
   backendKind: "node";
   uptime: number;
+  promptsCount?: number;
 };
 
 export type TurnResult = {
@@ -178,6 +195,19 @@ export const api = {
     getJSON<
       ApiState["learned_preferences"] & { summary: string }
     >("/api/learned", signal),
+
+  // ── prompt library ───────────────────────────────────────────
+  prompts: (signal?: AbortSignal) =>
+    getJSON<{ entries: PromptEntry[] }>("/api/prompts", signal),
+  deletePrompt: (id: string) =>
+    requestJSON<{ ok: true }>(
+      `/api/prompts/${encodeURIComponent(id)}`,
+      "DELETE",
+      undefined,
+    ),
+  clearPrompts: () =>
+    postJSON<{ ok: true; removed: number }>("/api/prompts/clear", {}),
+  exportPromptsUrl: () => `/api/prompts/export.md`,
   feedback: (
     kind: "positive" | "negative",
     msgIndex?: number,
@@ -186,6 +216,22 @@ export const api = {
       kind,
       msgIndex,
     }),
+
+  // ── provider (runtime config) ────────────────────────────────
+  provider: (signal?: AbortSignal) =>
+    getJSON<ProviderInfoView>("/api/provider", signal),
+  patchProvider: (patch: {
+    provider?: ProviderId;
+    apiKey?: string;
+    model?: string;
+    baseUrl?: string;
+  }) =>
+    requestJSON<ProviderInfoView>("/api/provider", "PATCH", patch),
+  testProvider: () =>
+    postJSON<{ ok: boolean; message: string; latencyMs?: number }>(
+      "/api/provider/test",
+      {},
+    ),
   patchProfile: (body: {
     style?: { verbosity?: string; tone?: string; lang?: string };
     learning?: { preference?: string; proactivity?: string };

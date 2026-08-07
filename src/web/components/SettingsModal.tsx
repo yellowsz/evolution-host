@@ -1,0 +1,263 @@
+// src/web/components/SettingsModal.tsx
+// 右上角齿轮按钮触发。配置 Provider / API Key / 模型版本，
+// 保存后调用 /api/provider PATCH，下次请求立即生效（无需重启）。
+
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import type { ProviderInfoView, ProviderId } from "../lib/api";
+import { PROVIDER_LABELS, PROVIDER_HELP } from "../lib/i18n";
+
+export function SettingsModal({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved?: () => void;
+}) {
+  const [info, setInfo] = useState<ProviderInfoView | null>(null);
+  const [provider, setProvider] = useState<ProviderId>("mock");
+  const [model, setModel] = useState<string>("");
+  const [apiKey, setApiKey] = useState<string>("");
+  const [baseUrl, setBaseUrl] = useState<string>("");
+  const [showKey, setShowKey] = useState(false);
+  const [status, setStatus] = useState<
+    | { kind: "idle" }
+    | { kind: "saving" }
+    | { kind: "saved"; at: number }
+    | { kind: "error"; msg: string }
+  >({ kind: "idle" });
+  const [testResult, setTestResult] = useState<
+    | { kind: "idle" }
+    | { kind: "running" }
+    | { kind: "ok"; msg: string; latencyMs?: number }
+    | { kind: "fail"; msg: string }
+  >({ kind: "idle" });
+
+  useEffect(() => {
+    if (!open) return;
+    const ctl = new AbortController();
+    api
+      .provider(ctl.signal)
+      .then((p) => {
+        setInfo(p);
+        setProvider(p.provider);
+        setModel(p.model);
+        setBaseUrl(p.baseUrl ?? "");
+        setApiKey(""); // always start blank — empty = preserve
+      })
+      .catch((e) => {
+        if ((e as Error).name !== "AbortError")
+          setStatus({ kind: "error", msg: (e as Error).message });
+      });
+    return () => ctl.abort();
+  }, [open]);
+
+  if (!open) return null;
+
+  const modelOptions = info?.availableModels[provider] ?? [];
+  const isDeepseek = provider === "deepseek";
+
+  async function save() {
+    setStatus({ kind: "saving" });
+    setTestResult({ kind: "idle" });
+    try {
+      const updated = await api.patchProvider({
+        provider,
+        model,
+        apiKey: apiKey || undefined,
+        baseUrl: isDeepseek ? baseUrl || undefined : undefined,
+      });
+      setInfo(updated);
+      setApiKey(""); // don't keep the key in state after save
+      setStatus({ kind: "saved", at: Date.now() });
+      onSaved?.();
+    } catch (e) {
+      setStatus({ kind: "error", msg: (e as Error).message });
+    }
+  }
+
+  async function test() {
+    setTestResult({ kind: "running" });
+    try {
+      // Save first so the test reflects the form state
+      if (apiKey || model !== info?.model || provider !== info?.provider) {
+        await api.patchProvider({
+          provider,
+          model,
+          apiKey: apiKey || undefined,
+          baseUrl: isDeepseek ? baseUrl || undefined : undefined,
+        });
+      }
+      const r = await api.testProvider();
+      if (r.ok) {
+        setTestResult({ kind: "ok", msg: r.message, latencyMs: r.latencyMs });
+      } else {
+        setTestResult({ kind: "fail", msg: r.message });
+      }
+    } catch (e) {
+      setTestResult({ kind: "fail", msg: (e as Error).message });
+    }
+  }
+
+  return (
+    <div className="settings-backdrop" onClick={onClose}>
+      <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="settings-head">
+          <h2>⚙ 模型设置</h2>
+          <button className="settings-close" onClick={onClose} aria-label="关闭">
+            ✕
+          </button>
+        </div>
+
+        <div className="settings-body">
+          <div className="settings-section">
+            <label className="settings-label">提供商 (Provider)</label>
+            <div className="settings-radios">
+              {(["mock", "deepseek", "anthropic"] as ProviderId[]).map((p) => (
+                <label
+                  key={p}
+                  className={`settings-radio${provider === p ? " active" : ""}`}
+                >
+                  <input
+                    type="radio"
+                    name="provider"
+                    value={p}
+                    checked={provider === p}
+                    onChange={() => {
+                      setProvider(p);
+                      const opts = info?.availableModels[p] ?? [];
+                      if (opts.length > 0) setModel(opts[0].id);
+                    }}
+                  />
+                  <span>{PROVIDER_LABELS[p]}</span>
+                </label>
+              ))}
+            </div>
+            <div className="settings-help">{PROVIDER_HELP[provider]}</div>
+          </div>
+
+          <div className="settings-section">
+            <label className="settings-label">模型 (Model)</label>
+            <select
+              className="settings-select"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            >
+              {modelOptions.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label} ({m.id})
+                </option>
+              ))}
+              {!modelOptions.some((m) => m.id === model) && model && (
+                <option value={model}>{model}（自定义）</option>
+              )}
+            </select>
+            <input
+              type="text"
+              className="settings-input"
+              placeholder="或输入自定义模型 ID"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+            />
+          </div>
+
+          {provider !== "mock" && (
+            <div className="settings-section">
+              <label className="settings-label">
+                API Key{" "}
+                {info?.hasKey && (
+                  <span className="settings-current-key">
+                    当前：{info.maskedKey}
+                  </span>
+                )}
+              </label>
+              <div className="settings-key-row">
+                <input
+                  type={showKey ? "text" : "password"}
+                  className="settings-input"
+                  placeholder="留空表示不修改"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="settings-btn-small"
+                  onClick={() => setShowKey((s) => !s)}
+                  title={showKey ? "隐藏" : "显示"}
+                >
+                  {showKey ? "🙈" : "👁"}
+                </button>
+              </div>
+              <div className="settings-help">
+                你的 Key 仅保存在本地 data/provider.json（已加入 .gitignore），不会上传到任何地方。
+              </div>
+            </div>
+          )}
+
+          {isDeepseek && (
+            <div className="settings-section">
+              <label className="settings-label">
+                自定义 Base URL（可选）
+              </label>
+              <input
+                type="text"
+                className="settings-input"
+                placeholder="https://api.deepseek.com/v1"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+              />
+            </div>
+          )}
+
+          {testResult.kind !== "idle" && (
+            <div
+              className={`settings-test-result ${
+                testResult.kind === "ok"
+                  ? "ok"
+                  : testResult.kind === "fail"
+                    ? "fail"
+                    : ""
+              }`}
+            >
+              {testResult.kind === "running" && "测试中…"}
+              {testResult.kind === "ok" &&
+                `✓ ${testResult.msg}${
+                  testResult.latencyMs ? ` · ${testResult.latencyMs}ms` : ""
+                }`}
+              {testResult.kind === "fail" && `✗ ${testResult.msg}`}
+            </div>
+          )}
+        </div>
+
+        <div className="settings-foot">
+          <button
+            className="settings-btn secondary"
+            onClick={test}
+            disabled={
+              testResult.kind === "running" ||
+              status.kind === "saving" ||
+              (provider !== "mock" && !info?.hasKey && !apiKey)
+            }
+          >
+            🔌 测试连接
+          </button>
+          <button
+            className="settings-btn primary"
+            onClick={save}
+            disabled={status.kind === "saving" || !model}
+          >
+            {status.kind === "saving" ? "保存中…" : "保存"}
+          </button>
+          {status.kind === "saved" && (
+            <span className="settings-status ok">已保存</span>
+          )}
+          {status.kind === "error" && (
+            <span className="settings-status fail">{status.msg}</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

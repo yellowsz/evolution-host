@@ -153,3 +153,21 @@ export interface Message {
   /** Which conversation this message belongs to (optional — absent = active conv). */
   conversation_id?: string;
 }
+
+/**
+ * A single R-C-T-O prompt block extracted from an assistant reply and
+ * saved to the prompt library. Created by `extractRCTO` and persisted
+ * by `addPrompt`. Deduped by `bodyHash` — re-saving the same body
+ * refreshes metadata on the original entry.
+ */
+export interface PromptEntry {
+  id: string;
+  title: string;
+  body: string;
+  bodyHash: string;
+  mode: string;
+  scenario: string;
+  conversationId: string;
+  createdAt: string;
+  updatedAt: string;
+}

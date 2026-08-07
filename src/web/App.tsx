@@ -1,11 +1,13 @@
 // src/web/App.tsx
 // Top-level layout: chat column + sidebar with tabs.
+// Phase 2: status bar + settings modal + mode display.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chat } from "./components/Chat";
 import { LogTabs } from "./components/LogTabs";
 import { PromptPanel } from "./components/PromptPanel";
 import { ConversationList } from "./components/ConversationList";
+import { SettingsModal } from "./components/SettingsModal";
 import {
   api,
   type ChatMessage,
@@ -14,6 +16,21 @@ import {
   type ModeGrid,
   type ConversationMeta,
 } from "./lib/api";
+import { MODE_DESC } from "./lib/i18n";
+
+// Markers that indicate an assistant message contains a R-C-T-O block.
+// Used to decide whether to show the "继续完善" hint above the input.
+const RCTO_MARKERS = ["## 🎯 R", "## 🎯R"];
+
+function lastMessageHasRCTO(messages: ChatMessage[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "assistant") {
+      const c = messages[i].content;
+      return RCTO_MARKERS.some((m) => c.includes(m));
+    }
+  }
+  return false;
+}
 
 export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -26,7 +43,10 @@ export function App() {
     content: string;
     startedAt: number;
   } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const streamHandleRef = useRef<{ cancel: () => void } | null>(null);
+
+  const hasRCTO = useMemo(() => lastMessageHasRCTO(messages), [messages]);
 
   // Boot: hydrate conversations, history, state.
   useEffect(() => {
@@ -92,8 +112,6 @@ export function App() {
             },
           });
           streamHandleRef.current = handle;
-          // Awaiting the promise means: resolves on `done` (UI keeps the
-          // message in messages), rejects on cancel/abort/stream-error.
           await handle.promise;
         } else {
           const r = await api.send(content, mode as any);
@@ -113,8 +131,6 @@ export function App() {
       } catch (e) {
         const name = (e as Error).name;
         const msg = (e as Error).message ?? String(e);
-        // Suppress any abort-flavoured error — visible in UI only for
-        // genuine upstream failures.
         const isAbort =
           name === "AbortError" ||
           (typeof msg === "string" && msg.toLowerCase().includes("abort"));
@@ -138,7 +154,7 @@ export function App() {
   );
 
   const reset = useCallback(async () => {
-    if (!confirm("重置当前会话？profile 学习数据保留；只清空当前会话历史。"))
+    if (!confirm("重置当前会话？个人设置/学习数据保留；只清空当前会话历史。"))
       return;
     if (streamHandleRef.current) streamHandleRef.current.cancel();
     await api.reset();
@@ -215,34 +231,80 @@ export function App() {
     [state],
   );
 
+  const handleSettingsSaved = useCallback(async () => {
+    const fresh = await api.state();
+    setState(fresh);
+    setBumpLogs((b) => b + 1);
+  }, []);
+
+  // Quick-fill text into the input. PromptPanel reads `pendingText` via
+  // a ref-like trick: we expose this via a custom event on window so we
+  // don't have to lift state out of PromptPanel.
+  const fillText = useCallback((text: string) => {
+    window.dispatchEvent(new CustomEvent("host:fill-input", { detail: text }));
+  }, []);
+
   return (
     <div className="app">
       <header className="topbar">
-        <div className="title">evolution-host</div>
+        <div className="title">进化助手 · evolution-host</div>
         <div className="topbar-meta">
           <span
             className="badge"
             data-backend={state?.apiMode ?? "loading"}
             title={state?.model ?? ""}
           >
-            {state?.apiMode ?? "·"}
+            {state?.apiMode ?? "·"} · {state?.model ?? ""}
           </span>
           <span className="badge" data-mode={state?.modeGrid ?? "A🟢"}>
             {state?.modeGrid ?? "A🟢"}
           </span>
-          <span className="count">
-            turns: {state?.interactionCount ?? 0}
+          <span className="count" title="累计对话轮数">
+            轮 {state?.interactionCount ?? 0}
           </span>
+          {(state?.promptsCount ?? 0) > 0 && (
+            <span
+              className="badge"
+              data-kind="prompts"
+              title="提示词库收录数（自动从 R-C-T-O 提取）"
+            >
+              📦 {state?.promptsCount}
+            </span>
+          )}
           {state?.calibrationPending && (
             <button className="calib" onClick={calibrateDone}>
               校准已问？点我标记完成
             </button>
           )}
-          <button className="reset" onClick={reset} title="重置当前会话">
-            reset
+          <button
+            className="reset"
+            onClick={reset}
+            title="重置当前会话历史（学习数据保留）"
+          >
+            重置
+          </button>
+          <button
+            className="settings-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="模型设置（切换 Provider / 配置 API Key / 选模型版本）"
+          >
+            ⚙ 模型设置
           </button>
         </div>
       </header>
+
+      {state && (
+        <div className="status-bar">
+          <span className="status-mode" data-mode={state.modeGrid}>
+            当前：<b>{state.modeGrid}</b>
+            <span className="status-mode-desc"> · {MODE_DESC[state.modeGrid]}</span>
+          </span>
+          <span className="status-counts">
+            本会话已对话 {messages.filter((m) => m.role === "user").length} 轮
+          </span>
+        </div>
+      )}
+
       <main className="main">
         <aside className="left-col">
           <ConversationList
@@ -261,13 +323,34 @@ export function App() {
             streaming={streaming}
             onFeedback={handleFeedback}
           />
+          {hasRCTO && (
+            <div className="rcto-hint">
+              <span>💡 上一轮已生成 R-C-T-O。你可以继续完善：</span>
+              <button className="rcto-chip" onClick={() => fillText("把上一条改成：")}>
+                把上一条改成…
+              </button>
+              <button className="rcto-chip" onClick={() => fillText("再加一个例子：")}>
+                再加一个例子
+              </button>
+              <button className="rcto-chip" onClick={() => fillText("更详细一点：")}>
+                更详细一点
+              </button>
+              <button className="rcto-chip" onClick={() => fillText("更简洁：")}>
+                更简洁
+              </button>
+              <button className="rcto-chip" onClick={() => fillText("补全边界条件与错误处理：")}>
+                补全边界
+              </button>
+            </div>
+          )}
           <PromptPanel
             pending={pending}
             streaming={!!streaming}
+            hasRCTO={hasRCTO}
             onSend={(text, mode) => send(text, mode)}
             onStop={() => {
               streamHandleRef.current?.cancel();
-              setStreaming(null); // immediate UI feedback
+              setStreaming(null);
             }}
           />
         </section>
@@ -275,6 +358,12 @@ export function App() {
           <LogTabs bumpKey={bumpLogs} state={state} />
         </aside>
       </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={handleSettingsSaved}
+      />
     </div>
   );
 }

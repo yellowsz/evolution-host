@@ -7,6 +7,8 @@ dist-server/
 data/*.json
 data/*.jsonl
 data/conversation-*.jsonl
+# Provider runtime config (contains API keys) — never commit
+data/provider.json
 # Keep the directory itself
 !data/.gitkeep
 .DS_Store

@@ -32,7 +32,7 @@ export function Chat({
     <div className="chat" ref={ref}>
       {messages.length === 0 && !pending && !streaming && (
         <div className="empty">
-          发送消息开始对话；模式按钮可一键切 A🟢/A🟡/B🟢/B🟡。
+          发送消息开始对话；右上角「⚙ 模型设置」可切换 DeepSeek / Anthropic / Mock。
         </div>
       )}
       {messages.map((m, i) => (

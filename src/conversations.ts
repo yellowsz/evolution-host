@@ -13,7 +13,7 @@ import {
   appendFileSync,
   unlinkSync,
 } from "fs";
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import type { Message } from "./types.js";
 
 const REGISTRY_PATH = "data/conversations.json";
@@ -33,7 +33,14 @@ export interface ConversationRegistry {
 /** Create a new empty conversation. Returns its metadata. */
 export function createConversation(title?: string): ConversationMeta {
   const reg = loadRegistry();
-  const id = "c-" + Date.now().toString(36).padStart(8, "0");
+  // id 必须全局唯一。`Date.now()` 只有毫秒精度，连续两次调用会撞 id
+  // （已被 conversations.test.ts "isolation" 测试捕获）。追加 randomUUID
+  // 末 4 段确保同一毫秒内的多个会话互不冲突。
+  const id =
+    "c-" +
+    Date.now().toString(36).padStart(8, "0") +
+    "-" +
+    randomUUID().slice(0, 4);
   const now = new Date().toISOString();
   const meta: ConversationMeta = {
     id,
@@ -222,7 +229,7 @@ export function runMigration(): ConversationRegistry {
     seeded.push({ role: "user", content: d.user_input ?? "", ts: Date.parse(d.ts) || Date.now() });
     seeded.push({
       role: "assistant",
-      content: `[migrated from logs — reply was ${d.reply_len} chars; rerun to see content]`,
+      content: `[从历史日志迁移 — 原回复 ${d.reply_len} 字符；重跑对话可见完整内容]`,
       ts: Date.parse(d.ts) || Date.now(),
     });
   }

@@ -13,6 +13,7 @@
     "cli": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
     "promote": "tsx src/cli-promote.ts",
+    "clean:test": "node -e \"const{rmSync,readdirSync,existsSync}=require('fs');if(!existsSync('data'))process.exit(0);for(const f of readdirSync('data'))if(f.startsWith('prompt-test-'))rmSync('data/'+f,{recursive:true,force:true});\"",
     "web:build": "vite build",
     "web": "vite build && tsx --env-file=.env src/server.ts",
     "web:dev": "concurrently -k -n vite,api \"vite\" \"tsx --env-file=.env watch src/server.ts\""

@@ -57,8 +57,8 @@ export function ConversationList({
         <button
           className="conv-new"
           onClick={onNew}
-          title="新建对话"
-          aria-label="new conversation"
+          title="新建对话（开启新上下文）"
+          aria-label="新建对话"
         >
           + 新会话
         </button>

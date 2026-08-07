@@ -66,7 +66,7 @@ export function observeAndOptimize(
       ts: new Date().toISOString(),
       signal: describeStats(profile.behavior_stats),
       inferred: inferBias(profile.behavior_stats),
-      action: `graduated: new_user → false (${gradEvent})`,
+      action: `毕业：新用户标记解除（${gradEvent}）`,
       old_mode: oldModeBeforeShift,
       new_mode: profile.mode_grid,
       user_confirmed: null,
@@ -116,13 +116,13 @@ function checkGraduation(profile: Profile): string | null {
   if (graduated) {
     profile.new_user = false;
     profile.mode_grid = "A🟡";      // default for graduated users
-    return "new_user_graduated";
+    return "新用户毕业";
   }
   return null;
 }
 
 function describeStats(s: Profile["behavior_stats"]): string {
-  return `hurry=${s.hurry_signals}, engaged=${s.engaged_answers}, accepted=${s.accepted}, modified=${s.modified}, quiz=${s.quiz_correct}`;
+  return `赶时间=${s.hurry_signals}, 认真=${s.engaged_answers}, 接受=${s.accepted}, 修改=${s.modified}, 测验=${s.quiz_correct}`;
 }
 
 function inferBias(s: Profile["behavior_stats"]): string {

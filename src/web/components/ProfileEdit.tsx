@@ -1,10 +1,20 @@
 // src/web/components/ProfileEdit.tsx
 // Editable form for the user's style + learning preferences. Saves
 // via PATCH /api/profile.
+//
+// v2.1: Chinese labels; values stay as backend enums for backward compat.
 
 import { useState } from "react";
 import type { Profile } from "../../types";
 import { api } from "../lib/api";
+import {
+  VERBOSITY_LABELS,
+  TONE_LABELS,
+  LANG_LABELS,
+  PREFERENCE_LABELS,
+  PROACTIVITY_LABELS,
+  PROFILE_SECTIONS,
+} from "../lib/i18n";
 
 const VERBOSITY = ["concise", "balanced", "detailed"] as const;
 const TONE = ["direct", "mentor", "casual"] as const;
@@ -18,6 +28,10 @@ function pick<T extends string>(
   fallback: T,
 ): T {
   return (arr as readonly string[]).includes(v ?? "") ? (v as T) : fallback;
+}
+
+function labelFor(map: Record<string, string>, key: string): string {
+  return map[key] ?? key;
 }
 
 export function ProfileEdit({ profile }: { profile: Profile }) {
@@ -55,40 +69,46 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
 
   return (
     <div className="profile-edit">
-      <h4>style</h4>
-      <Row label="verbosity">
+      <h4>{PROFILE_SECTIONS.style}</h4>
+      <Row label="详细度 (verbosity)">
         <select
           value={verbosity}
           onChange={(e) => setVerbosity(pick(VERBOSITY, e.target.value, "balanced"))}
         >
           {VERBOSITY.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {labelFor(VERBOSITY_LABELS, v)}
+            </option>
           ))}
         </select>
       </Row>
-      <Row label="tone">
+      <Row label="语气 (tone)">
         <select
           value={tone}
           onChange={(e) => setTone(pick(TONE, e.target.value, "direct"))}
         >
           {TONE.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {labelFor(TONE_LABELS, v)}
+            </option>
           ))}
         </select>
       </Row>
-      <Row label="lang">
+      <Row label="语言 (lang)">
         <select
           value={lang}
           onChange={(e) => setLang(pick(LANG, e.target.value, "auto"))}
         >
           {LANG.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {labelFor(LANG_LABELS, v)}
+            </option>
           ))}
         </select>
       </Row>
 
-      <h4>learning</h4>
-      <Row label="preference">
+      <h4>{PROFILE_SECTIONS.learning}</h4>
+      <Row label="媒介 (preference)">
         <select
           value={preference}
           onChange={(e) =>
@@ -96,11 +116,13 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
           }
         >
           {PREFERENCE.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {labelFor(PREFERENCE_LABELS, v)}
+            </option>
           ))}
         </select>
       </Row>
-      <Row label="proactivity">
+      <Row label="主动性 (proactivity)">
         <select
           value={proactivity}
           onChange={(e) =>
@@ -108,7 +130,9 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
           }
         >
           {PROACTIVITY.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>
+              {labelFor(PROACTIVITY_LABELS, v)}
+            </option>
           ))}
         </select>
       </Row>

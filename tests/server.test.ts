@@ -33,6 +33,7 @@ function resetData() {
     "data/candidates.jsonl",
     "data/turn_diagnostics.jsonl",
     "data/experience.json",
+    "data/prompts.json",
   ]) {
     if (existsSync(f)) unlinkSync(f);
   }
@@ -305,5 +306,80 @@ describe("GET /api/logs/*", () => {
     const app = createApp();
     const r = await request(app).get("/api/logs/candidates");
     expect(r.body).toEqual([]);
+  });
+});
+
+// ── prompt library endpoints ─────────────────────────────────
+
+describe("prompt library", () => {
+  const rctoBody = `## 🎯 R · 角色
+你是一位后端工程师，擅长登录鉴权。
+
+## 📋 C · 上下文
+- 技术栈：Node.js + Express
+
+## ✅ T · 任务
+实现登录接口
+
+## 📤 O · 输出
+- TypeScript 模块
+
+## ⚠️ 自检清单
+- [x] 角色匹配
+- [x] 任务清晰`;
+
+  it("GET /api/prompts returns { entries: [] } initially", async () => {
+    const app = createApp();
+    const r = await request(app).get("/api/prompts").expect(200);
+    expect(r.body).toEqual({ entries: [] });
+  });
+
+  it("GET /api/state includes promptsCount", async () => {
+    const app = createApp();
+    const r = await request(app).get("/api/state").expect(200);
+    expect(r.body.promptsCount).toBe(0);
+  });
+
+  it("DELETE /api/prompts/:id returns 404 for missing id", async () => {
+    const app = createApp();
+    const r = await request(app).delete("/api/prompts/does-not-exist");
+    expect(r.status).toBe(404);
+  });
+
+  it("GET /api/prompts/:id returns 404 for missing id", async () => {
+    const app = createApp();
+    const r = await request(app).get("/api/prompts/does-not-exist");
+    expect(r.status).toBe(404);
+  });
+
+  it("GET /api/prompts/export.md returns markdown attachment", async () => {
+    const app = createApp();
+    const r = await request(app).get("/api/prompts/export.md").expect(200);
+    expect(r.headers["content-type"]).toMatch(/text\/markdown/);
+    expect(r.headers["content-disposition"]).toMatch(/attachment/);
+    expect(r.text).toContain("提示词库导出");
+  });
+
+  it("dedupes via addPrompt on identical body", async () => {
+    // Simulate the host.ts hook by adding two prompts with the same body
+    // via direct call. (Hooking through /api/message would need a real
+    // model response; covered in prompt-library.test.ts.)
+    const { addPrompt, listPrompts } = await import("../src/prompt-library.js");
+    addPrompt({
+      title: "v1",
+      body: rctoBody,
+      mode: "B",
+      scenario: "登录",
+      conversationId: "c-1",
+    });
+    addPrompt({
+      title: "v2",
+      body: rctoBody,
+      mode: "B",
+      scenario: "登录",
+      conversationId: "c-1",
+    });
+    expect(listPrompts()).toHaveLength(1);
+    expect(listPrompts()[0].title).toBe("v2");
   });
 });

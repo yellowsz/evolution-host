@@ -36,42 +36,46 @@ import {
   detectScenario,
 } from "./keywords.js";
 import { appendEnrichedLog } from "./log-format.js";
+import { extractRCTO, addPrompt } from "./prompt-library.js";
+import { activeConversationId } from "./conversations.js";
+import {
+  loadProviderConfig,
+  getActiveProviderInfo,
+  defaultBaseUrl,
+  type ProviderId,
+} from "./provider-config.js";
 
-// ─── Provider selection ────────────────────────────────────────────
-// Three mutually-exclusive backend modes. Order of preference:
-//   1. DEEPSEEK_API_KEY (OpenAI-compatible; uses native fetch)
-//   2. ANTHROPIC_API_KEY (legacy Anthropic SDK)
-//   3. mock (in-process scripted responses)
-//
-// To force a specific provider in tests, set/unset the env var before
-// importing this module.
-const HAS_DEEPSEEK =
-  !!process.env.DEEPSEEK_API_KEY && process.env.DEEPSEEK_API_KEY !== "";
+// ─── Provider selection (runtime, hot-swappable) ─────────────────
+// Provider is now read on every request from `data/provider.json` (with
+// env-var fallback). The `BACKEND_MODE` / `ACTIVE_MODEL` constants are
+// kept as backward-compat shims that resolve to the current state —
+// call sites that need to know "are we live right now?" should use
+// `getBackendMode()` / `getActiveModel()` instead.
+export type BackendMode = ProviderId;
 
-const HAS_ANTHROPIC =
-  !!process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY !== "sk-ant-...";
+export function getBackendMode(): BackendMode {
+  return getActiveProviderInfo().mode;
+}
+export function getActiveModel(): string {
+  return getActiveProviderInfo().model;
+}
 
-const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || "deepseek-chat";
-const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || "claude-3-5-sonnet-20241022";
-const DEEPSEEK_BASE_URL =
-  process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com/v1";
+/** @deprecated use getBackendMode() instead */
+export const BACKEND_MODE: BackendMode = getBackendMode();
+/** @deprecated use getActiveModel() instead */
+export const ACTIVE_MODEL: string = getActiveModel();
 
-export type BackendMode = "mock" | "deepseek" | "anthropic";
-
-/** Re-exported so server.ts can report apiMode without duplicating the rule. */
-export const BACKEND_MODE: BackendMode = HAS_DEEPSEEK
-  ? "deepseek"
-  : HAS_ANTHROPIC
-  ? "anthropic"
-  : "mock";
-export const ACTIVE_MODEL: string =
-  BACKEND_MODE === "deepseek"
-    ? DEEPSEEK_MODEL
-    : BACKEND_MODE === "anthropic"
-    ? ANTHROPIC_MODEL
-    : "(mock)";
-
-const anthropicClient = HAS_ANTHROPIC ? new Anthropic() : null;
+// Anthropic SDK client cache. Keyed by apiKey so we re-instantiate when
+// the user updates the key via /api/provider.
+let anthropicClientCache: { apiKey: string; client: Anthropic } | null = null;
+function getAnthropicClient(apiKey: string): Anthropic {
+  if (anthropicClientCache && anthropicClientCache.apiKey === apiKey) {
+    return anthropicClientCache.client;
+  }
+  const client = new Anthropic({ apiKey });
+  anthropicClientCache = { apiKey, client };
+  return client;
+}
 
 // Heuristic markers used to decide whether the user "accepted" the prior
 // R-C-T-O with no changes requested. We deliberately keep both substring
@@ -144,17 +148,23 @@ export async function onUserMessage(
   // ⑤ render prompt
   const prompt = renderPrompt("prompts/SYSTEM_PROMPT.md", vars);
 
-  // ⑥ call model — DeepSeek → Anthropic → mock
+  // ⑥ call model — DeepSeek → Anthropic → mock. Each branch reads the
+  // CURRENT provider config so a /api/provider update takes effect on
+  // the very next request, no restart needed.
+  const providerCfg = loadProviderConfig();
+  const backendMode = providerCfg.provider;
+  const activeModel = providerCfg.model;
   let reply: string;
-  if (BACKEND_MODE === "deepseek") {
-    const resp = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
+  if (backendMode === "deepseek") {
+    const base = providerCfg.baseUrl || defaultBaseUrl("deepseek");
+    const resp = await fetch(`${base}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        Authorization: `Bearer ${providerCfg.apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: activeModel,
         max_tokens: 4096,
         temperature: 0.6,
         messages: [
@@ -174,9 +184,10 @@ export async function onUserMessage(
       choices: Array<{ message?: { content?: string } }>;
     };
     reply = data.choices?.[0]?.message?.content ?? "";
-  } else if (BACKEND_MODE === "anthropic" && anthropicClient) {
-    const resp = await anthropicClient.messages.create({
-      model: ANTHROPIC_MODEL,
+  } else if (backendMode === "anthropic" && providerCfg.apiKey) {
+    const client = getAnthropicClient(providerCfg.apiKey);
+    const resp = await client.messages.create({
+      model: activeModel,
       max_tokens: 4096,
       system: prompt,
       messages: [
@@ -200,6 +211,18 @@ export async function onUserMessage(
   const candidates = parseSedimentCandidates(reply);
   if (candidates.length > 0) {
     persistCandidates(candidates);
+  }
+
+  // ⑧.5 prompt library: extract any R-C-T-O block and save it
+  const rctoSync = extractRCTO(reply);
+  if (rctoSync) {
+    addPrompt({
+      title: rctoSync.title,
+      body: rctoSync.body,
+      mode: detectModeFromReply(reply),
+      scenario: userInput.slice(0, 80),
+      conversationId: activeConversationId(),
+    });
   }
 
   // ⑨ self-optimization signal detection + observation
@@ -361,6 +384,18 @@ export async function onUserMessageStream(
     persistCandidates(candidates);
   }
 
+  // ⑧.5 prompt library: extract any R-C-T-O block and save it
+  const rctoStream = extractRCTO(final);
+  if (rctoStream) {
+    addPrompt({
+      title: rctoStream.title,
+      body: rctoStream.body,
+      mode: detectModeFromReply(final),
+      scenario: userInput.slice(0, 80),
+      conversationId: activeConversationId(),
+    });
+  }
+
   // ⑨ self-optimization signal detection (same as onUserMessage)
   const hurry = HURRY_REGEX.test(userInput);
   const engaged = userInput.length > 30 && /[?？。]/.test(userInput);
@@ -465,8 +500,12 @@ async function streamFromBackend(
   onChunk: (s: string) => void,
   signal?: AbortSignal,
 ): Promise<string> {
+  const providerCfg = loadProviderConfig();
+  const backendMode = providerCfg.provider;
+  const activeModel = providerCfg.model;
+
   // Mock: instant — emit once, return whole reply.
-  if (BACKEND_MODE === "mock") {
+  if (backendMode === "mock") {
     const reply = await callMock(
       prompt,
       userInput,
@@ -478,16 +517,17 @@ async function streamFromBackend(
   }
 
   // DeepSeek (OpenAI-compatible, stream:true)
-  if (BACKEND_MODE === "deepseek") {
-    const resp = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
+  if (backendMode === "deepseek") {
+    const base = providerCfg.baseUrl || defaultBaseUrl("deepseek");
+    const resp = await fetch(`${base}/chat/completions`, {
       method: "POST",
       signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        Authorization: `Bearer ${providerCfg.apiKey}`,
       },
       body: JSON.stringify({
-        model: DEEPSEEK_MODEL,
+        model: activeModel,
         max_tokens: 4096,
         temperature: 0.6,
         stream: true,
@@ -508,10 +548,11 @@ async function streamFromBackend(
   }
 
   // Anthropic: SDK streaming
-  if (BACKEND_MODE === "anthropic" && anthropicClient) {
+  if (backendMode === "anthropic" && providerCfg.apiKey) {
+    const client = getAnthropicClient(providerCfg.apiKey);
     const collected: string[] = [];
-    const stream = anthropicClient.messages.stream({
-      model: ANTHROPIC_MODEL,
+    const stream = client.messages.stream({
+      model: activeModel,
       max_tokens: 4096,
       system: prompt,
       messages: [...history, { role: "user", content: userInput }],

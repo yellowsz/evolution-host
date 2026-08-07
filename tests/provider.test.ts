@@ -1,62 +1,48 @@
 // tests/provider.test.ts
-// Provider selection: BACKEND_MODE and ACTIVE_MODEL pick the right
-// backend based on env vars.
-//
-// We can't dynamically re-import host.ts under different env, so this
-// file makes assertions about the constants & types it exports AND
-// sanity-checks the URL/header shape of the request that host.ts
-// would build (without actually calling out).
+// Provider selection has moved to runtime config (`src/provider-config.ts`)
+// — env vars are now only a *fallback* when `data/provider.json` is
+// absent. We verify:
+//   - provider-config module exposes the right surface
+//   - host.ts dispatches on the runtime provider, not a constant
+//   - server exposes apiMode/model + provider CRUD endpoints
+//   - .env.example documents the env fallback
 
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "fs";
-import { join } from "path";
 
-describe("BACKEND_MODE provider selection", () => {
-  // We can't manipulate process.env between import and read in this
-  // file because host.ts is already imported, so we test the rules by
-  // verifying the constants and the dispatch table indirectly.
-  it("host exports BACKEND_MODE in {mock, deepseek, anthropic}", async () => {
-    const mod = await import("../src/host.js");
-    expect(["mock", "deepseek", "anthropic"]).toContain(mod.BACKEND_MODE);
-    expect(typeof mod.ACTIVE_MODEL).toBe("string");
+// ── provider-config surface ─────────────────────────────────────
+
+describe("provider-config module", () => {
+  it("exports the expected functions", async () => {
+    const mod = await import("../src/provider-config.js");
+    expect(typeof mod.loadProviderConfig).toBe("function");
+    expect(typeof mod.saveProviderConfig).toBe("function");
+    expect(typeof mod.applyPatch).toBe("function");
+    expect(typeof mod.publicView).toBe("function");
+    expect(typeof mod.testActiveProvider).toBe("function");
+    expect(typeof mod.maskKey).toBe("function");
+    expect(mod.AVAILABLE_MODELS).toBeTruthy();
   });
 
-  it("DeepSeek env is preferred when both DeepSeek and Anthropic are set", () => {
-    // The README says DEEPSEEK wins if both env vars exist. Verify by
-    // checking the source contains the right ordering.
-    const src = readFileSync("src/host.ts", "utf-8");
-    const dsIdx = src.indexOf("HAS_DEEPSEEK");
-    const anIdx = src.indexOf("HAS_ANTHROPIC");
-    expect(dsIdx).toBeGreaterThan(0);
-    expect(anIdx).toBeGreaterThan(dsIdx);
-    // BACKEND_MODE picks DEEPSEEK first.
-    const mode = src.match(/BACKEND_MODE:\s*BackendMode\s*=([\s\S]*?);/)?.[1] ?? "";
-    expect(mode).toMatch(/HAS_DEEPSEEK/);
-    expect(mode.indexOf("HAS_DEEPSEEK")).toBeLessThan(mode.indexOf("HAS_ANTHROPIC"));
-  });
-
-  it("DeepSeek URL defaults to api.deepseek.com/v1 when DEEPSEEK_BASE_URL is unset", () => {
-    const src = readFileSync("src/host.ts", "utf-8");
-    expect(src).toContain("https://api.deepseek.com/v1");
-    expect(src).toContain("DEEPSEEK_BASE_URL");
-  });
-
-  it("Anthropic SDK still imported (legacy fallback intact)", () => {
-    const src = readFileSync("src/host.ts", "utf-8");
-    expect(src).toMatch(/from\s+["']@anthropic-ai\/sdk["']/);
-  });
-
-  it("server exposes apiMode + model", async () => {
-    const srv = await import("../src/server.js");
-    // createApp exists and returns a function
-    expect(typeof srv.createApp).toBe("function");
+  it("AVAILABLE_MODELS covers all three providers", async () => {
+    const { AVAILABLE_MODELS } = await import("../src/provider-config.js");
+    for (const p of ["mock", "deepseek", "anthropic"] as const) {
+      expect(AVAILABLE_MODELS[p].length).toBeGreaterThan(0);
+    }
   });
 });
 
-describe("host live dispatch shape", () => {
-  it("DeepSeek branch URL contains /chat/completions", () => {
-    const src = readFileSync("src/host.ts", "utf-8");
-    expect(src).toMatch(/chat\/completions/);
+// ── host.ts reads runtime config ────────────────────────────────
+
+describe("host live dispatch (runtime provider)", () => {
+  it("DeepSeek URL defaults to api.deepseek.com/v1", () => {
+    // After the runtime-config refactor, the URL lives in
+    // src/provider-config.ts (DEFAULT_BASE_URLS) and host.ts reads it
+    // via `defaultBaseUrl("deepseek")`. Verify both ends.
+    const pcfg = readFileSync("src/provider-config.ts", "utf-8");
+    expect(pcfg).toContain("https://api.deepseek.com/v1");
+    const host = readFileSync("src/host.ts", "utf-8");
+    expect(host).toMatch(/defaultBaseUrl\(["']deepseek["']\)/);
   });
 
   it("DeepSeek branch sends Authorization: Bearer header", () => {
@@ -64,13 +50,12 @@ describe("host live dispatch shape", () => {
     expect(src).toMatch(/Authorization.*Bearer/);
   });
 
-  it("DeepSeek branch uses 'system' role in messages array", () => {
-    // OpenAI-compatible APIs embed system prompt as a message rather
-    // than a separate `system` field (Anthropic-style). Verify.
+  it("DeepSeek dispatch block exists and embeds 'system' role", () => {
     const src = readFileSync("src/host.ts", "utf-8");
-    // Find the live-dispatch `if (BACKEND_MODE === "deepseek") {` block;
-    // this matches the actual handler, not the const/ternary above.
-    const re = /if\s*\(\s*BACKEND_MODE\s*===\s*["']deepseek["']\s*\)\s*\{/;
+    // New code uses a local `const backendMode = providerCfg.provider`
+    // and dispatches on that — verify the DeepSeek branch still has the
+    // OpenAI-style "system" message role.
+    const re = /if\s*\(\s*backendMode\s*===\s*["']deepseek["']\s*\)\s*\{/;
     const m = re.exec(src);
     expect(m, "DeepSeek dispatch block not found").toBeTruthy();
     if (!m) return;
@@ -78,30 +63,56 @@ describe("host live dispatch shape", () => {
     expect(slice).toMatch(/role:\s*["']system["']/);
   });
 
-  it("Anthropic branch uses the original 'system' field on messages.create", () => {
+  it("Anthropic dispatch block exists and uses system: prompt", () => {
     const src = readFileSync("src/host.ts", "utf-8");
-    const re = /else\s+if\s*\(\s*BACKEND_MODE\s*===\s*["']anthropic["']/;
+    const re = /else\s+if\s*\(\s*backendMode\s*===\s*["']anthropic["']/;
     const m = re.exec(src);
     expect(m, "Anthropic dispatch block not found").toBeTruthy();
     if (!m) return;
     const slice = src.slice(m.index, m.index + 800);
     expect(slice).toMatch(/system:\s*prompt/);
   });
-});
 
-describe("UI provider typing", () => {
-  it("api.ts exports Provider type with 3 values", async () => {
-    // Stub: just verify the type module loads.
-    const mod = await import("../src/web/lib/api.js");
-    expect(mod).toBeTruthy();
-    // ApiState is a type-only export; we just confirm that the request
-    // helpers exist.
-    expect(typeof mod.api.state).toBe("function");
+  it("host loads provider config on every request (no module-level constants)", () => {
+    const src = readFileSync("src/host.ts", "utf-8");
+    // Each branch must call loadProviderConfig (or receive providerCfg)
+    expect((src.match(/loadProviderConfig\(\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("Anthropic SDK still imported (legacy fallback intact)", () => {
+    const src = readFileSync("src/host.ts", "utf-8");
+    expect(src).toMatch(/from\s+["']@anthropic-ai\/sdk["']/);
+  });
+
+  it("BACKEND_MODE / ACTIVE_MODEL are still exported (back-compat shim)", async () => {
+    const mod = await import("../src/host.js");
+    expect(["mock", "deepseek", "anthropic"]).toContain(mod.BACKEND_MODE);
+    expect(typeof mod.ACTIVE_MODEL).toBe("string");
+    expect(typeof mod.getBackendMode).toBe("function");
+    expect(typeof mod.getActiveModel).toBe("function");
   });
 });
 
+// ── server endpoints ────────────────────────────────────────────
+
+describe("server provider endpoints", () => {
+  it("createApp is exported", async () => {
+    const srv = await import("../src/server.js");
+    expect(typeof srv.createApp).toBe("function");
+  });
+
+  it("/api/provider routes are wired", () => {
+    const src = readFileSync("src/server.ts", "utf-8");
+    expect(src).toMatch(/app\.get\(["']\/api\/provider["']/);
+    expect(src).toMatch(/app\.patch\(["']\/api\/provider["']/);
+    expect(src).toMatch(/app\.post\(["']\/api\/provider\/test["']/);
+  });
+});
+
+// ── .env.example still documents env fallback ───────────────────
+
 describe(".env.example documents provider set", () => {
-  it("lists DEEPSEEK_API_KEY", () => {
+  it("lists DEEPSEEK_API_KEY + ANTHROPIC_API_KEY + DEEPSEEK_MODEL", () => {
     expect(existsSync(".env.example")).toBe(true);
     const txt = readFileSync(".env.example", "utf-8");
     expect(txt).toContain("DEEPSEEK_API_KEY");
@@ -112,5 +123,10 @@ describe(".env.example documents provider set", () => {
   it(".env is gitignored", () => {
     const g = readFileSync(".gitignore", "utf-8");
     expect(g).toContain(".env");
+  });
+
+  it("data/provider.json is gitignored", () => {
+    const g = readFileSync(".gitignore", "utf-8");
+    expect(g).toContain("data/provider.json");
   });
 });

@@ -110,7 +110,7 @@ describe("new user graduation", () => {
     const reloaded = loadProfile();
     expect(reloaded.new_user).toBe(false);
     const gradEntries = reloaded.optimization_log.filter((e: any) =>
-      String(e.action).startsWith("graduated"),
+      String(e.action).startsWith("毕业"),
     );
     expect(gradEntries).toHaveLength(1);
     expect(gradEntries[0].old_mode).toBe("A🟢");
@@ -145,7 +145,7 @@ describe("optimization log", () => {
     const reloaded = loadProfile();
     expect(reloaded.optimization_log.length).toBe(1);
     const log = reloaded.optimization_log[0];
-    expect(log.signal).toContain("hurry=3");
+    expect(log.signal).toContain("赶时间=3");
     expect(log.inferred).toBe("偏行动");
     expect(log.old_mode).toBe("A🟡");
     expect(log.new_mode).toBe("B🟡");

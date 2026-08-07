@@ -1,6 +1,8 @@
 // src/web/components/LogTabs.tsx
-// Sidebar with 5 tabs. Polls ONLY the active tab on a single 2s interval.
+// Sidebar with 6 tabs. Polls ONLY the active tab on a single 2s interval.
 // AbortController cancels in-flight requests on tab switch / unmount.
+//
+// v2.1: all user-visible labels routed through src/web/lib/i18n.ts.
 
 import { useEffect, useState } from "react";
 import {
@@ -11,15 +13,23 @@ import {
 } from "../lib/api";
 import type { OptimizationEntry } from "../../types";
 import { ProfileEdit } from "./ProfileEdit";
+import { PromptLibrary } from "./PromptLibrary";
+import {
+  TAB_LABELS,
+  STATUS_TAGS,
+  KV_LABELS,
+  BEHAVIOR_LABELS,
+} from "../lib/i18n";
 
-type TabKey = "profile" | "interactions" | "candidates" | "optimization" | "learned";
+type TabKey = "profile" | "interactions" | "candidates" | "optimization" | "learned" | "prompts";
 
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "interactions", label: "Interactions" },
-  { key: "candidates", label: "Candidates" },
-  { key: "optimization", label: "Optimizations" },
-  { key: "learned", label: "Learned" },
-  { key: "profile", label: "Profile" },
+const TAB_ORDER: TabKey[] = [
+  "interactions",
+  "candidates",
+  "optimization",
+  "learned",
+  "prompts",
+  "profile",
 ];
 
 export function LogTabs({
@@ -55,7 +65,6 @@ export function LogTabs({
     let inFlight: AbortController | null = null;
 
     async function fetchActive() {
-      // Cancel any prior in-flight request (rapid tab switches).
       if (inFlight) inFlight.abort();
       const ctl = new AbortController();
       inFlight = ctl;
@@ -86,30 +95,30 @@ export function LogTabs({
   return (
     <div className="logs">
       <div className="logs-tabs">
-        {TABS.map((t) => (
+        {TAB_ORDER.map((key) => (
           <button
-            key={t.key}
-            className={`logs-tab${activeTab === t.key ? " active" : ""}`}
-            onClick={() => setActiveTab(t.key)}
+            key={key}
+            className={`logs-tab${activeTab === key ? " active" : ""}`}
+            onClick={() => setActiveTab(key)}
           >
-            {t.label}
-            {t.key === "interactions" && (
+            {TAB_LABELS[key]}
+            {key === "interactions" && (
               <span className="count">({interactions.length})</span>
             )}
-            {t.key === "candidates" && (
+            {key === "candidates" && (
               <span className="count">({candidates.length})</span>
             )}
-            {t.key === "optimization" && (
+            {key === "optimization" && (
               <span className="count">({optimizations.length})</span>
             )}
-            {t.key === "learned" && (
+            {key === "learned" && (
               <span className="count">({interactions.length})</span>
             )}
           </button>
         ))}
       </div>
       <div className="logs-body">
-        {error && <div className="logs-error">error: {error}</div>}
+        {error && <div className="logs-error">错误：{error}</div>}
         {activeTab === "profile" && state && (
           <>
             <StateView state={state} />
@@ -126,51 +135,55 @@ export function LogTabs({
         {activeTab === "learned" && state && state.learned_preferences && (
           <LearnedView prefs={state.learned_preferences} />
         )}
+        {activeTab === "prompts" && <PromptLibrary />}
       </div>
     </div>
   );
 }
 
+function k(label: string): string {
+  return KV_LABELS[label] ?? label;
+}
+
 function LearnedView({ prefs }: { prefs: NonNullable<ApiState["learned_preferences"]> }) {
   return (
     <div className="learned">
-      <KV k="default_mode" v={prefs.default_mode} />
-      <KV k="hurry_count" v={String(prefs.hurry_count)} />
+      <KV k={k("default_mode")} v={prefs.default_mode} />
+      <KV k={k("hurry_count")} v={String(prefs.hurry_count)} />
+      <KV k={k("accept_rate")} v={`${(prefs.accept_rate * 100).toFixed(0)}%`} />
+      <KV k={k("modify_rate")} v={`${(prefs.modify_rate * 100).toFixed(0)}%`} />
       <KV
-        k="accept_rate"
-        v={`${(prefs.accept_rate * 100).toFixed(0)}%`}
-      />
-      <KV
-        k="modify_rate"
-        v={`${(prefs.modify_rate * 100).toFixed(0)}%`}
-      />
-      <KV
-        k="top_scenarios"
+        k={k("top_scenarios")}
         v={prefs.top_scenarios.length > 0 ? prefs.top_scenarios.join("、") : "（暂无）"}
       />
       <KV
-        k="recent_optimizations"
-        v={`${prefs.recent_optimizations} (last 30 days)`}
+        k={k("recent_optimizations")}
+        v={`${prefs.recent_optimizations} 次（近 30 天）`}
       />
-      <KV k="total_turns" v={String(prefs.total_turns)} />
+      <KV k={k("total_turns")} v={String(prefs.total_turns)} />
     </div>
   );
 }
 
 function StateView({ state }: { state: ApiState }) {
+  // Render counts with Chinese labels but stable keys
+  const counts = state.counts as unknown as Record<string, number>;
+  const countsZh = Object.fromEntries(
+    Object.entries(counts).map(([k2, v]) => [BEHAVIOR_LABELS[k2] ?? k2, v]),
+  );
   return (
     <div className="state">
-      <KV k="backend" v={state.apiMode} />
-      <KV k="mode_grid" v={state.modeGrid} />
-      <KV k="interaction_count" v={String(state.interactionCount)} />
-      <KV k="new_user" v={String(state.newUser)} />
-      <KV k="calibration_pending" v={String(state.calibrationPending)} />
-      <KV k="uptime_ms" v={String(state.uptime)} />
-      <h4>behavior_stats</h4>
-      <pre>{JSON.stringify(state.counts, null, 2)}</pre>
+      <KV k={k("backend")} v={state.apiMode} />
+      <KV k={k("mode_grid")} v={state.modeGrid} />
+      <KV k={k("interaction_count")} v={String(state.interactionCount)} />
+      <KV k={k("new_user")} v={state.newUser ? "是" : "否"} />
+      <KV k={k("calibration_pending")} v={state.calibrationPending ? "是" : "否"} />
+      <KV k={k("uptime_ms")} v={String(state.uptime)} />
+      <h4>{KV_LABELS["behavior_stats"] ?? "行为统计"}</h4>
+      <pre>{JSON.stringify(countsZh, null, 2)}</pre>
       {state.pendingClarification && (
         <>
-          <h4>pending_clarification</h4>
+          <h4>{KV_LABELS["pending_clarification"] ?? "待澄清"}</h4>
           <pre>{JSON.stringify(state.pendingClarification, null, 2)}</pre>
         </>
       )}
@@ -178,17 +191,18 @@ function StateView({ state }: { state: ApiState }) {
   );
 }
 
-function KV({ k, v }: { k: string; v: string }) {
+function KV({ k: key, v }: { k: string; v: string }) {
   return (
     <div className="kv">
-      <span className="k">{k}</span>
+      <span className="k">{key}</span>
       <span className="v">{v}</span>
     </div>
   );
 }
 
 function InteractionsView({ rows }: { rows: TurnSignals[] }) {
-  if (rows.length === 0) return <div className="empty">还没轮交互。</div>;
+  if (rows.length === 0)
+    return <div className="empty">还没有交互记录。发一条消息开始吧。</div>;
   const recent = [...rows].reverse();
   return (
     <div className="rows">
@@ -203,13 +217,21 @@ function InteractionsView({ rows }: { rows: TurnSignals[] }) {
               <span className="tag">#{r.scenario_detected}</span>
             )}
             {r.optimization_event && (
-              <span className="tag opt">⚙ optimization</span>
+              <span className="tag opt">⚙ {STATUS_TAGS["optimization"]}</span>
             )}
-            {r.hurry && <span className="tag warn">hurry</span>}
-            {r.modified && <span className="tag warn">modified</span>}
-            {r.locked && <span className="tag warn">locked</span>}
-            {r.accepted && <span className="tag ok">accepted</span>}
-            {r.engaged && <span className="tag ok">engaged</span>}
+            {r.hurry && <span className="tag warn">{STATUS_TAGS["hurry"]}</span>}
+            {r.modified && (
+              <span className="tag warn">{STATUS_TAGS["modified"]}</span>
+            )}
+            {r.locked && (
+              <span className="tag warn">{STATUS_TAGS["locked"]}</span>
+            )}
+            {r.accepted && (
+              <span className="tag ok">{STATUS_TAGS["accepted"]}</span>
+            )}
+            {r.engaged && (
+              <span className="tag ok">{STATUS_TAGS["engaged"]}</span>
+            )}
           </div>
           <pre className="row-body">{r.user_input}</pre>
         </div>
@@ -220,7 +242,7 @@ function InteractionsView({ rows }: { rows: TurnSignals[] }) {
 
 function CandidatesView({ rows }: { rows: unknown[] }) {
   if (rows.length === 0)
-    return <div className="empty">还没沉淀候选。</div>;
+    return <div className="empty">还没有沉淀候选。</div>;
   const recent = [...rows].reverse();
   return (
     <div className="rows">
@@ -233,7 +255,7 @@ function CandidatesView({ rows }: { rows: unknown[] }) {
               <span className="tag">#{c.category}</span>
             </div>
             <div className="row-body">{c.conclusion}</div>
-            <div className="row-meta">scope: {c.scope}</div>
+            <div className="row-meta">范围：{c.scope}</div>
           </div>
         );
       })}
@@ -257,7 +279,7 @@ function OptimizationView({ rows }: { rows: OptimizationEntry[] }) {
           </div>
           <div className="row-body">{r.action}</div>
           <div className="row-meta">
-            signal: <code>{r.signal}</code> · inferred: <code>{r.inferred}</code>
+            信号：<code>{r.signal}</code> · 推断：<code>{r.inferred}</code>
           </div>
         </div>
       ))}
