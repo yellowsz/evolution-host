@@ -1,0 +1,333 @@
+// src/web/lib/api.ts
+// Types + typed fetch wrappers shared across components.
+
+import type {
+  BehaviorStats,
+  ModeGrid,
+  OptimizationEntry,
+  PendingClarification,
+  Profile,
+  ScenarioKey,
+} from "../../types";
+
+export type { Profile } from "../../types";
+
+// Re-export the upstream types so consumers can `import type { ModeGrid } from "..."`
+// without having to know the exact relative path back to src/types.ts.
+export type { BehaviorStats, ModeGrid, OptimizationEntry, PendingClarification, ScenarioKey };
+
+export type Provider = "mock" | "deepseek" | "anthropic";
+
+export type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+  ts?: number;
+};
+
+export type ConversationMeta = {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConversationListResponse = {
+  active_id: string;
+  conversations: ConversationMeta[];
+};
+
+export type ApiState = {
+  apiMode: Provider;
+  model: string;
+  modeGrid: ModeGrid;
+  interactionCount: number;
+  newUser: boolean;
+  calibrationPending: boolean;
+  counts: BehaviorStats;
+  pendingClarification: PendingClarification | null;
+  learned_preferences?: {
+    default_mode: string;
+    hurry_count: number;
+    accept_rate: number;
+    modify_rate: number;
+    top_scenarios: string[];
+    recent_optimizations: number;
+    total_turns: number;
+  };
+  backendKind: "node";
+  uptime: number;
+};
+
+export type TurnResult = {
+  reply: string;
+  mode_used: ModeGrid;
+  turn: {
+    hurry: boolean;
+    engaged: boolean;
+    accepted: boolean;
+    modified: boolean;
+    scenario_detected: ScenarioKey | null;
+    impatience_count_after: number;
+    optimization_event: OptimizationEntry | null;
+  };
+};
+
+export type TurnSignals = {
+  idx: number;
+  ts: string;
+  user_input: string;
+  mode_used: ModeGrid;
+  hurry: boolean;
+  engaged: boolean;
+  accepted: boolean;
+  modified: boolean;
+  locked: boolean;
+  scenario_detected: ScenarioKey | null;
+  impatience_count_after: number;
+  active_exp_count: number;
+  candidates_count: number;
+  reply_len: number;
+  optimization_event: OptimizationEntry | null;
+};
+
+const HEADERS_JSON = { "Content-Type": "application/json" };
+
+async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw new Error(`GET ${url} → ${r.status}`);
+  return (await r.json()) as T;
+}
+
+async function postJSON<T>(
+  url: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const r = await fetch(url, {
+    method: "POST",
+    headers: HEADERS_JSON,
+    body: JSON.stringify(body ?? {}),
+    signal,
+  });
+  if (!r.ok) throw new Error(`POST ${url} → ${r.status}`);
+  return (await r.json()) as T;
+}
+
+async function requestJSON<T>(
+  url: string,
+  method: "PATCH" | "DELETE",
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const r = await fetch(url, {
+    method,
+    headers: HEADERS_JSON,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal,
+  });
+  if (!r.ok) throw new Error(`${method} ${url} → ${r.status}`);
+  return (await r.json()) as T;
+}
+
+export const api = {
+  state: (signal?: AbortSignal) => getJSON<ApiState>("/api/state", signal),
+  profile: (signal?: AbortSignal) =>
+    getJSON<Profile>("/api/profile", signal),
+  history: (signal?: AbortSignal) =>
+    getJSON<ChatMessage[]>("/api/history", signal),
+  send: (content: string, mode?: ModeGrid) =>
+    postJSON<TurnResult>("/api/message", { content, mode }),
+  reset: () => postJSON<{ ok: true }>("/api/reset", {}),
+  calibrateDone: () => postJSON<{ ok: true }>("/api/calibrate-done", {}),
+  promote: (body: {
+    conclusion: string;
+    category: string;
+    scope: string;
+    raw?: string;
+  }) => postJSON<{ id: string; total: number }>("/api/promote", body),
+  logsInteractions: (signal?: AbortSignal) =>
+    getJSON<TurnSignals[]>("/api/logs/diagnostics", signal),
+  logsCandidates: (signal?: AbortSignal) =>
+    getJSON<unknown[]>("/api/logs/candidates", signal),
+  logsOptimization: (signal?: AbortSignal) =>
+    getJSON<OptimizationEntry[]>("/api/logs/optimization", signal),
+
+  // ── conversations (Phase C) ──────────────────────────────────
+  conversations: (signal?: AbortSignal) =>
+    getJSON<ConversationListResponse>("/api/conversations", signal),
+  createConversation: (title?: string) =>
+    postJSON<ConversationMeta>("/api/conversations", { title }),
+  renameConversation: (id: string, title: string) =>
+    requestJSON<ConversationMeta>(
+      `/api/conversations/${id}`,
+      "PATCH",
+      { title },
+    ),
+  deleteConversation: (id: string) =>
+    requestJSON<{ ok: true; newActiveId: string }>(
+      `/api/conversations/${id}`,
+      "DELETE",
+      undefined,
+    ),
+  activateConversation: (id: string) =>
+    postJSON<{ ok: true; active_id: string }>(
+      `/api/conversations/${id}/activate`,
+      {},
+    ),
+  learned: (signal?: AbortSignal) =>
+    getJSON<
+      ApiState["learned_preferences"] & { summary: string }
+    >("/api/learned", signal),
+  feedback: (
+    kind: "positive" | "negative",
+    msgIndex?: number,
+  ) =>
+    postJSON<{ ok: true; counts: ApiState["counts"] }>("/api/feedback", {
+      kind,
+      msgIndex,
+    }),
+  patchProfile: (body: {
+    style?: { verbosity?: string; tone?: string; lang?: string };
+    learning?: { preference?: string; proactivity?: string };
+  }) =>
+    requestJSON<Profile>(
+      "/api/profile",
+      "PATCH",
+      body,
+    ),
+  /**
+   * Streaming send (live providers only). Returns:
+   *   - promise  : resolves once the stream finishes successfully; rejects
+   *                with an AbortError on cancel() / network abort; rejects
+   *                with an Error on stream-level failure.
+   *   - cancel() : abort the upstream fetch + reject the promise.
+   *
+   * Implementation note: every code path is funneled through a single
+   * settle point at the end of the async function — earlier versions
+   * had settle calls scattered across event handlers, which left the
+   * promise unsettled if any path threw early. Always settling once
+   * here guarantees `await handle.promise` always returns.
+   */
+  streamSend: (
+    content: string,
+    mode: ModeGrid | undefined,
+    handlers: {
+      onToken: (cumulative: string) => void;
+      onDone?: (payload: { reply: string; mode_used: ModeGrid }) => void;
+      onError?: (msg: string) => void;
+    },
+  ): { promise: Promise<void>; cancel: () => void } => {
+    const ac = new AbortController();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    };
+    let buf = "";
+    let cancelled = false;
+    let settle!: (kind: "resolve" | "reject", err?: Error) => void;
+    let settled = false;
+    const promise = new Promise<void>((res, rej) => {
+      settle = (kind, err) => {
+        if (settled) return; // hard guard: at-most-once
+        settled = true;
+        if (kind === "reject" && err) rej(err);
+        else res();
+      };
+    });
+
+    (async () => {
+      let outcome: "ok" | "abort" | "error" = "ok";
+      let errorMsg = "";
+      try {
+        const resp = await fetch("/api/stream", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ content, mode }),
+          signal: ac.signal,
+        });
+        if (!resp.ok || !resp.body) {
+          outcome = "error";
+          errorMsg = `HTTP ${resp.status}`;
+        } else {
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          while (true) {
+            if (cancelled) {
+              outcome = "abort";
+              break;
+            }
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            let nl: number;
+            let cumulative = "";
+            while ((nl = buf.indexOf("\n\n")) !== -1) {
+              const frame = buf.slice(0, nl);
+              buf = buf.slice(nl + 2);
+              for (const line of frame.split("\n")) {
+                if (!line.startsWith("data:")) continue;
+                const payload = line.slice(5).trim();
+                if (!payload) continue;
+                try {
+                  const ev = JSON.parse(payload);
+                  if (ev.type === "token" && typeof ev.data === "string") {
+                    cumulative += ev.data;
+                    handlers.onToken(cumulative);
+                  } else if (ev.type === "done") {
+                    handlers.onDone?.({
+                      reply: ev.reply,
+                      mode_used: ev.mode_used,
+                    });
+                  } else if (ev.type === "error") {
+                    outcome = "error";
+                    errorMsg = ev.message ?? "stream error";
+                  }
+                } catch {
+                  /* ignore malformed frame */
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e);
+        if (
+          (e as Error)?.name === "AbortError" ||
+          cancelled ||
+          msg.toLowerCase().includes("abort")
+        ) {
+          outcome = "abort";
+        } else {
+          outcome = "error";
+          errorMsg = msg;
+        }
+      } finally {
+        if (outcome === "abort") {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          settle("reject", err);
+        } else if (outcome === "error") {
+          handlers.onError?.(errorMsg);
+          settle("reject", new Error(errorMsg));
+        } else {
+          settle("resolve");
+        }
+      }
+    })();
+
+    return {
+      promise,
+      cancel: () => {
+        if (cancelled) return;
+        cancelled = true;
+        try {
+          ac.abort();
+        } catch {
+          /* noop */
+        }
+      },
+    };
+  },
+};
+
+export const MODES: ModeGrid[] = ["A🟢", "A🟡", "B🟢", "B🟡"];
