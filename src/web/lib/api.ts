@@ -241,6 +241,7 @@ export const api = {
   clearPrompts: () =>
     postJSON<{ ok: true; removed: number }>("/api/prompts/clear", {}),
   exportPromptsUrl: () => `/api/prompts/export.md`,
+  exportDataUrl: () => `/api/data/export`,
   feedback: (
     kind: "positive" | "negative",
     msgIndex?: number,

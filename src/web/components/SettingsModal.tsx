@@ -250,6 +250,15 @@ export function SettingsModal({
           >
             {status.kind === "saving" ? "保存中…" : "保存"}
           </button>
+          <a
+            className="settings-btn secondary"
+            href="/api/data/export"
+            download
+            style={{ textDecoration: "none" }}
+            title="下载完整数据备份（profile + 所有会话 + 提示词 + 设置；API Key 脱敏）"
+          >
+            📦 数据导出
+          </a>
           {status.kind === "saved" && (
             <span className="settings-status ok">已保存</span>
           )}

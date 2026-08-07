@@ -747,9 +747,6 @@ export function createApp(opts: { state?: HostState } = {}) {
   });
 
   // ── /api/test/reset (E2E only) ───────────────────────────────
-  // Wipes all runtime data files and resets in-memory state. Safe
-  // because there's no auth yet (single-user); meant for Playwright
-  // beforeEach hooks so each test starts from a clean slate.
   app.post("/api/test/reset", async (_req, res) => {
     const { existsSync, rmSync, readdirSync } = await import("fs");
     if (existsSync("data")) {
@@ -782,6 +779,50 @@ export function createApp(opts: { state?: HostState } = {}) {
     }
     const r = globalSearch(q);
     res.json({ query: q, ...r });
+  });
+
+  // ── /api/data/export (v2.3) ─────────────────────────────────
+  // Single JSON dump of everything in data/ + the in-memory profile.
+  // Use this for backups or migrating to a new machine. Provider API
+  // keys are MASKED — we never expose raw secrets in the export.
+  app.get("/api/data/export", (_req, res) => {
+    const out: Record<string, unknown> = {
+      meta: {
+        exportedAt: new Date().toISOString(),
+        version: "v2.3",
+      },
+      profile: toPromptProfile(state.profile),
+    };
+    out.prompts = listPrompts();
+    const convs: Record<string, unknown[]> = {};
+    try {
+      const reg = getRegistry();
+      for (const c of reg.conversations) {
+        convs[c.id] = loadConversation(c.id);
+      }
+      out.conversations_meta = reg.conversations;
+      out.conversations = convs;
+    } catch {
+      out.conversations = {};
+    }
+    out.logs = {
+      interactions: readJsonl("data/interaction_log.jsonl"),
+      candidates: readJsonl("data/candidates.jsonl"),
+      diagnostics: readDiagnostics(),
+    };
+    try {
+      const cfg = loadProviderConfig();
+      out.provider = publicView(cfg);
+    } catch {
+      out.provider = null;
+    }
+    const date = new Date().toISOString().slice(0, 10);
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="evolution-host-backup-${date}.json"`,
+    );
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.send(JSON.stringify(out, null, 2));
   });
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "未找到" }));
