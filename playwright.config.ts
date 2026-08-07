@@ -17,6 +17,9 @@ export default defineConfig({
   // Generous timeout: in CI the first test pays the cold-start cost
   // (Chromium boot + tsx warmup). 60s per test was too tight.
   timeout: 60_000,
+  // Retry once on CI to absorb first-run flakes (server cold boot,
+  // chromium warmup). Local runs fail-fast for quick feedback.
+  retries: process.env.CI ? 1 : 0,
   fullyParallel: false,
   workers: 1,
   reporter: process.env.CI ? "list" : [["list"], ["html", { open: "never" }]],
@@ -37,6 +40,9 @@ export default defineConfig({
     // observed cold-start (typically < 25s).
     timeout: 120_000,
     reuseExistingServer: !process.env.CI,
+    // Capture server output for debugging CI failures.
+    stdout: process.env.CI ? "pipe" : "ignore",
+    stderr: process.env.CI ? "pipe" : "ignore",
     env: {
       WEB_BOOT: "1",
       PORT: "3940",
