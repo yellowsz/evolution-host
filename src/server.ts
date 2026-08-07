@@ -82,6 +82,10 @@ import {
 } from "./provider-config.js";
 import { listTemplates } from "./rcto-templates.js";
 import { diffRcto, extractRctoBody, type RctoDiff } from "./rcto-diff.js";
+import {
+  buildAutoSediment,
+  persistAutoSediment,
+} from "./sediment-analyzer.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -563,9 +567,39 @@ export function createApp(opts: { state?: HostState } = {}) {
     state.profile.behavior_stats.accepted += kind === "positive" ? 1 : 0;
     state.profile.behavior_stats.modified += kind === "negative" ? 1 : 0;
     saveProfile(state.profile);
+
+    // v2.3: on positive feedback, auto-write a sediment candidate if
+    // the 👍'd message contains an R-C-T-O. The candidate summarizes
+    // the 8-dim coverage of the prompt; user reviews it in the
+    // 沉淀候选 tab and promotes via /api/promote.
+    let autoSediment: { conclusion: string; category: string; scope: string } | null = null;
+    if (kind === "positive" && typeof msgIndex === "number") {
+      const idx = msgIndex;
+      if (idx >= 0 && idx < state.history.length) {
+        const m = state.history[idx];
+        if (m && m.role === "assistant") {
+          const body = extractRctoBody(m.content);
+          if (body) {
+            const sed = buildAutoSediment(body, {
+              conversationId: activeConversationId(),
+            });
+            if (sed) {
+              persistAutoSediment(sed);
+              autoSediment = {
+                conclusion: sed.conclusion,
+                category: sed.category,
+                scope: sed.scope,
+              };
+            }
+          }
+        }
+      }
+    }
+
     res.json({
       ok: true,
       counts: state.profile.behavior_stats,
+      autoSediment,
     });
   });
 

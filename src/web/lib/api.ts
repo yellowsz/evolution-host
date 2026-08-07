@@ -243,7 +243,11 @@ export const api = {
     kind: "positive" | "negative",
     msgIndex?: number,
   ) =>
-    postJSON<{ ok: true; counts: ApiState["counts"] }>("/api/feedback", {
+    postJSON<{
+      ok: true;
+      counts: ApiState["counts"];
+      autoSediment?: { conclusion: string; category: string; scope: string } | null;
+    }>("/api/feedback", {
       kind,
       msgIndex,
     }),

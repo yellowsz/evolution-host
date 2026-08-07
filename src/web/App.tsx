@@ -236,6 +236,21 @@ export function App() {
         if (r.counts && state) {
           setState({ ...state, counts: r.counts });
         }
+        // v2.3: tell user when 👍 auto-wrote a sediment candidate.
+        if (kind === "positive" && r.autoSediment) {
+          const sed = r.autoSediment;
+          setMessages((m) => [
+            ...m,
+            {
+              role: "assistant",
+              content:
+                `💡 **自动沉淀已记录**：${sed.conclusion}\n\n` +
+                `（分类：${sed.category} · 范围：${sed.scope}）\n\n` +
+                `去右栏「📌 沉淀候选」tab 查看并 promote 到经验库。`,
+              ts: Date.now(),
+            },
+          ]);
+        }
       } catch (e) {
         console.error("feedback failed", e);
       }
