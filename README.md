@@ -5,7 +5,7 @@
 
 一个本地优先的"提示词生成 + 学习伴侣"——不是聊天机器人，而是一座**提示词工厂**。
 
-![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-297%20passed-brightgreen)
+![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-297%20passed-brightgreen) ![ci](https://github.com/yellowsz/evolution-host/actions/workflows/ci.yml/badge.svg)
 
 **v2.3 新增 18 项** · 🔌 运行时 Provider 配置 · 📦 提示词库 · 💬 多轮追问 · 🧠 全面性 8 维 · 📌 模式锁定（每会话独立） · ⭐ Few-shot 范例 · 📊 R-C-T-O Diff · 💡 自动沉淀 · 📋 Skill 评分 · 🔍 全局搜索 · 🖼️ 图片输入 · 🌙 暗色模式 · ⌨ 快捷键 · 📦 数据导出 · 🔌 Provider 预设 · 🎯 R-C-T-O Linter · 📖 OpenAPI 文档 · 🐳 Docker / Tauri 打包
 
