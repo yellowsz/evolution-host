@@ -1,11 +1,13 @@
-# evolution-host · v2.1
+# evolution-host · v2.2
 
 > 把用户模糊的自然语言需求 → 转成严谨、可执行的结构化提示词（R-C-T-O）。
 > 同时让用户**在过程中学会**自己写更好的提示词。
 
 一个本地优先的"提示词生成 + 学习伴侣"——不是聊天机器人，而是一座**提示词工厂**。
 
-![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange)
+![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-202%20passed-brightgreen)
+
+**v2.2 新增** · 🔌 **运行时 Provider 配置**（不用重启即可切换 DeepSeek / Anthropic / Mock） · 💬 **多轮追问**（继续完善 / 改 / 加例子 / 补边界） · 🌐 **中文 UI**（tab / 状态 / KV / 设置全部中文化） · 🧠 **全面性 8 维**（R-C-T-O 8 维自检） · 📦 **提示词库**（自动从 R-C-T-O 抽取）
 
 ---
 
@@ -246,7 +248,7 @@ evolution-host/
 - ≥3 次 engaged 且当前不在 A🟢 → 切 A🟢
 - new_user 毕业条件：≥5 轮 + (≥2 quiz 正确 或 ≥3 accepted) → 切 A🟡
 
-每条都写入 `optimization_log`，可在侧栏"Optimizations" tab 看。
+每条都写入 `optimization_log`，可在侧栏"⚙ 优化记录" tab 看。
 
 ---
 
@@ -309,6 +311,141 @@ npm test
 3. 前端核心在 `src/web/App.tsx`（state 编排）和 `src/web/components/`
 
 跑 `npm run web:dev` 改前端、跑 `npm test` 看单测。
+
+---
+
+## 十四、v2.2 新功能
+
+### 14.1 🔌 运行时 Provider 配置
+
+**告别** `.env` 重启。点右上角 `⚙ 模型设置` 即可：
+
+- **选 Provider**：内置 Mock（无需 key）/ DeepSeek / Anthropic
+- **选模型版本**：每个 Provider 预设多个常用模型，可手填自定义 ID
+  - DeepSeek：`deepseek-chat` (V3) / `deepseek-coder` (代码专用) / `deepseek-reasoner` (R1 推理)
+  - Anthropic：`claude-3-5-sonnet-20241022` (推荐) / `claude-3-5-haiku-20241022` (快) / `claude-3-opus-20240229` (强)
+- **填 API Key**：密码框带显示切换；留空表示"不修改"
+- **测试连接**：保存前先用当前配置打一次最小请求验证（mock 模式直接返回 ok）
+- **DeepSeek 自定义 Base URL**：兼容私有部署 / 代理
+
+存储：`data/provider.json`（已在 `.gitignore`）。**你的 key 不会被上传**。
+
+后端 4 个新端点：
+
+| Method | Path | 说明 |
+|---|---|---|
+| `GET` | `/api/provider` | 当前 config + 可用模型列表（key 永远脱敏为 `sk-…cdef`） |
+| `PATCH` | `/api/provider` | 应用部分更新；空 apiKey 视为保留旧值 |
+| `GET` | `/api/provider/models` | 列出所有 provider 的可选模型 |
+| `POST` | `/api/provider/test` | 探活（mock 直接 ok，DeepSeek 调 `/models`，Anthropic 发 ping） |
+
+> **设计取舍**：旧的 `.env` 行为仍兼容 — 当 `data/provider.json` 不存在时按 `DEEPSEEK_API_KEY` → `ANTHROPIC_API_KEY` → mock 顺序回退。已配置的用户 0 改动。
+
+### 14.2 💬 多轮追问（继续完善）
+
+以前的痛点：用户拿到一条 R-C-T-O，想"把用户名密码改成手机号验证码"，不知道该怎么说，会不会"开新会话重头来过"。
+
+现在：每条历史已 R-C-T-O 的会话，聊天框上方自动出现**「继续完善」提示条 + 5 个快捷追问按钮**：
+
+```
+💡 上一轮已生成 R-C-T-O。你可以继续完善：
+[把上一条改成…] [再加一个例子] [更详细一点] [更简洁] [补全边界]
+```
+
+技术栈 / 上下文**沿用整个会话**，不需要重述。**开新会话或切换会话**才会重置上下文。
+
+### 14.3 📦 提示词库（自动 R-C-T-O 抽取）
+
+每条 R-C-T-O 回复**自动入库**（`extractRCTO` 正则匹配 `## 🎯 R · 角色` → `## ⚠️ 自检清单`）。点右栏「📦 提示词库」tab：
+
+- **去重**：按 `sha256(body)` 去重；同一 R-C-T-O 再次出现会刷新 `updatedAt`（标"📌 已更新"）
+- **复制 / 查看 / 删除 / 导出**：每个卡片有快捷操作
+- **导出全部**：一键下载 markdown 附件（`/api/prompts/export.md`）
+
+后端 5 个新端点：
+
+| Method | Path |
+|---|---|
+| `GET` | `/api/prompts` |
+| `GET` | `/api/prompts/:id` |
+| `DELETE` | `/api/prompts/:id` |
+| `POST` | `/api/prompts/clear` |
+| `GET` | `/api/prompts/export.md` |
+
+> **重要顺序坑**：`/api/prompts/export.md` 必须在 `/api/prompts/:id` 之前注册，否则 Express 把 `export.md` 当成 `id` → 404。已在源码注释标注。
+
+### 14.4 🧠 R-C-T-O 全面性 8 维
+
+SYSTEM_PROMPT v3.2 新增 §2.6 — **不论 A/B 模式，R-C-T-O 都必须覆盖 8 个维度**：
+
+| # | 维度 | 落到 R-C-T-O 哪里 |
+|:--|:---|:---|
+| 1 | 需求边界 | C 开头 + O 必含字段 |
+| 2 | 关键约束（技术栈 / 性能 / 合规） | C 子项 |
+| 3 | 输入输出契约（schema / 错误码 / 降级） | O 格式 / 降级行为 |
+| 4 | 边界条件（空 / 异常 / 并发 / 越权） | O 验收至少 2 条 |
+| 5 | 示例（≥1 正 + ≥1 反） | R-C-T-O 后给 IO 块 |
+| 6 | 验收标准（可测试 3-5 条） | O 验收 |
+| 7 | 信息不足兜底 | O 降级行为 |
+| 8 | 可观测 / 可回滚 | O 验收 + R why |
+
+**关键纪律**：B 模式的价值是「省反问」，**不是**「省思考」。8 维中任何一项缺，必须在 R-C-T-O 末尾用一行标注假设：
+
+```
+> ⚠️ 信息盲区：[维度编号] 未明确，按 [假设] 处理；若假设有误请告知。
+```
+
+A🟢 反问数从 3-5 调到 **5-8**（覆盖未明确的维度）；自检清单从 5 项扩到 **13 项**。
+
+### 14.5 🌐 UI 全部中文化
+
+| 区域 | 之前 | 现在 |
+|---|---|---|
+| 6 个右栏 tab | Interactions / Candidates / Optimizations / Learned / Profile | 💬 互动记录 / 📌 沉淀候选 / ⚙ 优化记录 / 🧠 已学到的 / 📦 提示词库 / 👤 个人设置 |
+| 状态标签 | hurry / modified / locked / accepted / engaged | 赶时间 / 已修改 / 触发锁定 / 已接受 / 认真作答 |
+| 13 个 KV 字段 | backend / mode_grid / interaction_count / ... | 后端 / 当前模式 / 累计对话轮数 / ... |
+| Profile 选项 | concise / balanced / detailed | 简洁 / 均衡 / 详细（5 组全译） |
+| 服务器错误消息 | "content (string) required" / "not found" | "需要提供 content（字符串）" / "未找到" |
+| 顶栏 title | evolution-host / reset / turns: | 进化助手 / 重置 / 轮 N |
+| 模式按钮 tooltip | 只有 emoji | emoji + 中文描述（`A🟢 询问 × 学习 · 边问边讲`） |
+| 输入框 placeholder | "输入消息..." | 根据上下文切换："继续完善上一条 R-C-T-O..." / "输入你的需求..." |
+
+**底层 enum 值保持英文**（verbosity=`concise|balanced|detailed`），只改 UI 展示。后端零影响、数据库零迁移。
+
+---
+
+## 十五、v2.2 新增 API 速查
+
+| Method | Path | 说明 |
+|---|---|---|
+| `GET` | `/api/provider` | 当前 provider config（含 availableModels） |
+| `PATCH` | `/api/provider` | 部分更新（空 apiKey 保留旧值） |
+| `GET` | `/api/provider/models` | 三家 provider 的可选模型列表 |
+| `POST` | `/api/provider/test` | 探活（mock 直接返回 ok） |
+| `GET` | `/api/prompts` | 提示词库列表 |
+| `GET` | `/api/prompts/:id` | 单条详情 |
+| `DELETE` | `/api/prompts/:id` | 删除 |
+| `POST` | `/api/prompts/clear` | 清空（返回 removed 数量） |
+| `GET` | `/api/prompts/export.md` | 导出全部为 markdown 附件 |
+
+---
+
+## 十六、Changelog
+
+### v2.2 (current)
+- 🔌 运行时 Provider 配置（4 个新端点 + 设置弹窗）
+- 💬 多轮追问「继续完善」提示 + 5 个快捷追问按钮
+- 📦 提示词库（自动 R-C-T-O 抽取 + 5 个端点 + 去重 + 导出）
+- 🧠 R-C-T-O 全面性 8 维（SYSTEM_PROMPT §2.6）+ 自检 13 项
+- 🌐 UI 全部中文化（tab / 状态 / KV / profile / 错误消息）
+- 🐛 修复 `createConversation` 同一毫秒撞 ID 的 bug
+- 🧪 测试 167 → **202 passed**
+
+### v2.1
+- 2×2 模式矩阵（A🟢/A🟡/B🟢/B🟡）+ 自优化协议
+- Express + React 18 + Vite
+- 多会话 CRUD + JSONL 持久化
+- 152 vitest 用例
 
 ---
 
