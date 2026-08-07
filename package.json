@@ -13,6 +13,7 @@
     "cli": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
     "promote": "tsx src/cli-promote.ts",
+    "e2e": "playwright test",
     "clean:test": "node -e \"const{rmSync,readdirSync,existsSync}=require('fs');if(!existsSync('data'))process.exit(0);for(const f of readdirSync('data'))if(f.startsWith('prompt-test-'))rmSync('data/'+f,{recursive:true,force:true});\"",
     "web:build": "vite build",
     "web": "vite build && tsx --env-file=.env src/server.ts",
@@ -30,6 +31,7 @@
     "remark-gfm": "4.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@types/express": "4.17.21",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20.14.0",
