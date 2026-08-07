@@ -81,6 +81,7 @@ import {
   type ProviderId,
 } from "./provider-config.js";
 import { listTemplates } from "./rcto-templates.js";
+import { diffRcto, extractRctoBody, type RctoDiff } from "./rcto-diff.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -397,6 +398,10 @@ export function createApp(opts: { state?: HostState } = {}) {
         state.profile.optimization_log.length > prevOptLen
           ? state.profile.optimization_log.at(-1)
           : null;
+
+      // v2.3: compute R-C-T-O diff vs the previous assistant message (if any).
+      // Skip the just-pushed pair; look at the one before it.
+      const rctoDiff = computeRctoDiff(reply, state.history);
       return res.json({
         reply,
         mode_used: state.profile.mode_grid,
@@ -409,6 +414,7 @@ export function createApp(opts: { state?: HostState } = {}) {
           impatience_count_after: state.profile.interaction_count,
           optimization_event: lastOpt,
         },
+        rctoDiff,
       });
     } catch (e) {
       console.error("[POST /api/message]", e);
@@ -667,6 +673,32 @@ export function createApp(opts: { state?: HostState } = {}) {
   app.use("/api", (_req, res) => res.status(404).json({ error: "未找到" }));
 
   return app;
+}
+
+/**
+ * Compute diff between current reply and the previous assistant message
+ * in history. Returns null when there's nothing meaningful to compare
+ * (no prior R-C-T-O, or the bodies are identical).
+ */
+function computeRctoDiff(
+  currentReply: string,
+  history: HostState["history"],
+): RctoDiff | null {
+  const current = extractRctoBody(currentReply);
+  if (!current) return null;
+  // Walk back through history to find the prior assistant message
+  let prev: string | undefined;
+  for (let i = history.length - 1; i >= 0; i--) {
+    if (history[i].role === "assistant") {
+      prev = history[i].content;
+      break;
+    }
+  }
+  if (!prev) return null;
+  const prevBody = extractRctoBody(prev);
+  if (!prevBody) return null;
+  if (prevBody === current) return null;
+  return diffRcto(prevBody, current);
 }
 
 // ─── Production boot ──────────────────────────────────────────────

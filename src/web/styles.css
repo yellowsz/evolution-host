@@ -967,6 +967,49 @@ button.stop:hover {
 .prompt-meta .scenario { color:var(--muted,#aaa); font-style:italic; }
 .prompt-actions { display:flex; gap:6px; flex-wrap:wrap; }
 
+/* v2.3: R-C-T-O diff view */
+.rcto-diff {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.rcto-diff summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+  font-family: inherit;
+  font-size: 12px;
+}
+.rcto-diff .diff-added { color: #16a34a; font-weight: 600; margin-left: 4px; }
+.rcto-diff .diff-removed { color: #dc2626; font-weight: 600; margin-left: 2px; }
+.rcto-diff-body {
+  margin-top: 6px;
+  max-height: 320px;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+.rcto-diff-line {
+  display: flex;
+  padding: 0 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rcto-diff-marker {
+  width: 14px;
+  flex: 0 0 14px;
+  color: var(--fg-soft);
+  user-select: none;
+}
+.rcto-diff-same { color: var(--fg-soft); }
+.rcto-diff-added { background: #dcfce7; color: #166534; }
+.rcto-diff-removed { background: #fee2e2; color: #991b1b; text-decoration: line-through; }
+.rcto-diff-text { flex: 1 1 auto; }
+
 /* v2.3: example (few-shot) flag */
 .prompt-card.is-example {
   border-left: 3px solid #f59e0b;

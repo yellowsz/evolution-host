@@ -122,6 +122,7 @@ export function App() {
               role: "assistant",
               content: result.reply,
               ts: Date.now(),
+              rctoDiff: result.rctoDiff ?? null,
             },
           ]);
         }

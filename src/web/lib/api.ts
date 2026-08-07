@@ -38,6 +38,8 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   ts?: number;
+  /** v2.3: when this is an assistant message that produced a diff, attach it. */
+  rctoDiff?: RctoDiff | null;
 };
 
 export type ConversationMeta = {
@@ -79,6 +81,15 @@ export type ApiState = {
   promptsCount?: number;
 };
 
+export interface RctoDiffLine {
+  kind: "same" | "added" | "removed";
+  text: string;
+}
+export interface RctoDiff {
+  lines: RctoDiffLine[];
+  summary: { added: number; removed: number };
+}
+
 export type TurnResult = {
   reply: string;
   mode_used: ModeGrid;
@@ -91,6 +102,8 @@ export type TurnResult = {
     impatience_count_after: number;
     optimization_event: OptimizationEntry | null;
   };
+  /** v2.3: diff vs previous assistant R-C-T-O; null when no prior R-C-T-O. */
+  rctoDiff?: RctoDiff | null;
 };
 
 export type TurnSignals = {

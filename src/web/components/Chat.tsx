@@ -7,7 +7,7 @@
 // `onFeedback` to enable 👍/👎 on assistant bubbles (Phase C polish).
 
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage } from "../lib/api";
+import type { ChatMessage, RctoDiff } from "../lib/api";
 import { Markdown } from "./Markdown";
 
 export function Chat({
@@ -123,8 +123,41 @@ function Bubble({
       ) : (
         <div className="content md-content">
           <Markdown>{msg.content}</Markdown>
+          {msg.rctoDiff && <RctoDiffView diff={msg.rctoDiff} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** v2.3: collapsible line-by-line diff between current and previous R-C-T-O. */
+function RctoDiffView({ diff }: { diff: RctoDiff }) {
+  const [open, setOpen] = useState(true);
+  const { added, removed } = diff.summary;
+  if (added === 0 && removed === 0) return null;
+  return (
+    <details
+      className="rcto-diff"
+      open={open}
+      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
+    >
+      <summary>
+        📊 R-C-T-O 改动：<span className="diff-added">+{added}</span>{" "}
+        <span className="diff-removed">-{removed}</span> 行
+      </summary>
+      <div className="rcto-diff-body">
+        {diff.lines.map((l, i) => (
+          <div
+            key={i}
+            className={`rcto-diff-line rcto-diff-${l.kind}`}
+          >
+            <span className="rcto-diff-marker">
+              {l.kind === "added" ? "+" : l.kind === "removed" ? "-" : " "}
+            </span>
+            <span className="rcto-diff-text">{l.text || " "}</span>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
