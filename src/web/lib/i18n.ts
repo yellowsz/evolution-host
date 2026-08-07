@@ -113,3 +113,34 @@ export const BEHAVIOR_LABELS: Record<string, string> = {
   modified: "修改次数",
   quiz_correct: "测验答对",
 };
+
+// ── Skill levels (v2.3) ─────────────────────────────────────────
+export const SKILL_LEVEL_LABELS: Record<string, string> = {
+  novice: "新手",
+  intermediate: "中级",
+  advanced: "高级",
+  expert: "专家",
+};
+
+// Common topics the user can mark skill for. They can also add custom
+// topics inline in the UI.
+export const COMMON_SKILL_TOPICS = [
+  "React",
+  "Vue",
+  "TypeScript",
+  "JavaScript",
+  "Node.js",
+  "Python",
+  "Go",
+  "Rust",
+  "Java",
+  "C++",
+  "SQL",
+  "Docker",
+  "Kubernetes",
+  "AWS",
+  "PostgreSQL",
+  "Redis",
+  "GraphQL",
+  "系统设计",
+];

@@ -274,6 +274,7 @@ export const api = {
   patchProfile: (body: {
     style?: { verbosity?: string; tone?: string; lang?: string };
     learning?: { preference?: string; proactivity?: string };
+    skill?: Record<string, string>;
   }) =>
     requestJSON<Profile>(
       "/api/profile",

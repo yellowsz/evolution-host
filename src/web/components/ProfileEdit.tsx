@@ -5,7 +5,7 @@
 // v2.1: Chinese labels; values stay as backend enums for backward compat.
 
 import { useState } from "react";
-import type { Profile } from "../../types";
+import type { Profile, SkillLevel } from "../../types";
 import { api } from "../lib/api";
 import {
   VERBOSITY_LABELS,
@@ -14,6 +14,8 @@ import {
   PREFERENCE_LABELS,
   PROACTIVITY_LABELS,
   PROFILE_SECTIONS,
+  SKILL_LEVEL_LABELS,
+  COMMON_SKILL_TOPICS,
 } from "../lib/i18n";
 
 const VERBOSITY = ["concise", "balanced", "detailed"] as const;
@@ -21,6 +23,7 @@ const TONE = ["direct", "mentor", "casual"] as const;
 const LANG = ["zh", "en", "auto"] as const;
 const PREFERENCE = ["video", "doc", "code", "mixed"] as const;
 const PROACTIVITY = ["passive", "balanced", "active"] as const;
+const SKILL_LEVELS: SkillLevel[] = ["novice", "intermediate", "advanced", "expert"];
 
 function pick<T extends string>(
   arr: readonly T[],
@@ -40,6 +43,9 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
   const [lang, setLang] = useState(profile.style.lang);
   const [preference, setPreference] = useState(profile.learning.preference);
   const [proactivity, setProactivity] = useState(profile.learning.proactivity);
+  const [skill, setSkill] = useState<Record<string, SkillLevel>>(
+    { ...profile.skill },
+  );
   const [status, setStatus] = useState<
     | { kind: "idle" }
     | { kind: "saving" }
@@ -52,7 +58,8 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
     tone !== profile.style.tone ||
     lang !== profile.style.lang ||
     preference !== profile.learning.preference ||
-    proactivity !== profile.learning.proactivity;
+    proactivity !== profile.learning.proactivity ||
+    !sameSkillMap(skill, profile.skill);
 
   async function save() {
     setStatus({ kind: "saving" });
@@ -60,6 +67,7 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
       await api.patchProfile({
         style: { verbosity, tone, lang },
         learning: { preference, proactivity },
+        skill,
       });
       setStatus({ kind: "saved", at: Date.now() });
     } catch (e) {
@@ -137,6 +145,36 @@ export function ProfileEdit({ profile }: { profile: Profile }) {
         </select>
       </Row>
 
+      <h4>技术栈熟练度 (skill)</h4>
+      <p className="skill-help">
+        显式告诉 host 你在各技术栈的水平，host 会据此调整 R-C-T-O 的
+        详略（新手会展开解释、专家会跳过基础）。
+      </p>
+      <div className="skill-grid">
+        {Object.entries(skill).map(([topic, level]) => (
+          <SkillRow
+            key={topic}
+            topic={topic}
+            level={level}
+            onChange={(lvl) =>
+              setSkill((s) => ({ ...s, [topic]: lvl as SkillLevel }))
+            }
+            onRemove={() =>
+              setSkill((s) => {
+                const { [topic]: _, ...rest } = s;
+                return rest;
+              })
+            }
+          />
+        ))}
+      </div>
+      <SkillAdder
+        onAdd={(topic, level) =>
+          setSkill((s) => ({ ...s, [topic]: level }))
+        }
+        existing={Object.keys(skill)}
+      />
+
       <div className="profile-save-row">
         <button
           className="profile-save"
@@ -169,4 +207,113 @@ function Row({
       {children}
     </div>
   );
+}
+
+function SkillRow({
+  topic,
+  level,
+  onChange,
+  onRemove,
+}: {
+  topic: string;
+  level: SkillLevel;
+  onChange: (l: SkillLevel) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="skill-row">
+      <span className="skill-topic">{topic}</span>
+      <select
+        className="skill-select"
+        value={level}
+        onChange={(e) => onChange(e.target.value as SkillLevel)}
+      >
+        {SKILL_LEVELS.map((l) => (
+          <option key={l} value={l}>
+            {SKILL_LEVEL_LABELS[l]}
+          </option>
+        ))}
+      </select>
+      <button className="skill-remove" onClick={onRemove} title="移除">
+        ✕
+      </button>
+    </div>
+  );
+}
+
+function SkillAdder({
+  onAdd,
+  existing,
+}: {
+  onAdd: (topic: string, level: SkillLevel) => void;
+  existing: string[];
+}) {
+  const [topic, setTopic] = useState("");
+  const [level, setLevel] = useState<SkillLevel>("intermediate");
+  const suggestions = COMMON_SKILL_TOPICS.filter((t) => !existing.includes(t));
+
+  function add(t: string) {
+    if (!t.trim()) return;
+    onAdd(t.trim(), level);
+    setTopic("");
+  }
+
+  return (
+    <div className="skill-adder">
+      <input
+        className="skill-input"
+        placeholder="添加技术栈（如 React / Python / 系统设计）"
+        value={topic}
+        onChange={(e) => setTopic(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") add(topic);
+        }}
+      />
+      <select
+        className="skill-select"
+        value={level}
+        onChange={(e) => setLevel(e.target.value as SkillLevel)}
+      >
+        {SKILL_LEVELS.map((l) => (
+          <option key={l} value={l}>
+            {SKILL_LEVEL_LABELS[l]}
+          </option>
+        ))}
+      </select>
+      <button
+        className="skill-add"
+        onClick={() => add(topic)}
+        disabled={!topic.trim()}
+      >
+        + 添加
+      </button>
+      {suggestions.length > 0 && (
+        <div className="skill-suggestions">
+          常用：
+          {suggestions.slice(0, 6).map((s) => (
+            <button
+              key={s}
+              className="skill-suggestion"
+              onClick={() => add(s)}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function sameSkillMap(
+  a: Record<string, SkillLevel>,
+  b: Record<string, SkillLevel>,
+): boolean {
+  const ak = Object.keys(a);
+  const bk = Object.keys(b);
+  if (ak.length !== bk.length) return false;
+  for (const k of ak) {
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
 }

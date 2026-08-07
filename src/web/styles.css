@@ -1070,3 +1070,87 @@ button.stop:hover {
 /* ── topbar prompts badge ──────────────────────────────────── */
 .topbar-meta .badge[data-kind="prompts"] { background:#2a4a2a; border-color:#3a6a3a; color:#a0e0a0; }
 
+/* ── v2.3: skill editor ────────────────────────────────────── */
+.skill-help { font-size: 11px; color: var(--fg-soft); margin: 4px 0 8px; line-height: 1.5; }
+.skill-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 10px;
+  padding: 6px;
+  background: var(--bg-elev);
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.skill-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+.skill-topic { flex: 1 1 auto; font-size: 12px; }
+.skill-select {
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 11px;
+  cursor: pointer;
+}
+.skill-remove {
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-soft);
+  cursor: pointer;
+  font-size: 11px;
+}
+.skill-remove:hover { color: #dc2626; }
+.skill-adder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+.skill-input {
+  flex: 1 1 200px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 12px;
+}
+.skill-add {
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--user-bg);
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+.skill-add:disabled { opacity: 0.4; cursor: not-allowed; }
+.skill-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--fg-soft);
+}
+.skill-suggestion {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg-soft);
+  cursor: pointer;
+  font-size: 11px;
+}
+.skill-suggestion:hover { background: var(--user-bg); color: var(--accent); border-color: var(--accent); }
+

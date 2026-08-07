@@ -320,13 +320,15 @@ export function createApp(opts: { state?: HostState } = {}) {
 
   // PATCH /api/profile — partial update of editable fields.
   // Allowed: style.{verbosity,tone,lang,examples},
-  //          learning.{preference,proactivity}
+  //          learning.{preference,proactivity},
+  //          skill: { Topic: SkillLevel, ... }
   app.patch("/api/profile", (req: Request, res: Response) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const style = body.style as Partial<Profile["style"]> | undefined;
     const learning = body.learning as
       | Partial<Profile["learning"]>
       | undefined;
+    const skill = body.skill as Record<string, unknown> | undefined;
     if (
       style &&
       (style.verbosity !== undefined || style.tone !== undefined || style.lang !== undefined)
@@ -350,6 +352,28 @@ export function createApp(opts: { state?: HostState } = {}) {
         state.profile.learning.proactivity =
           learning.proactivity as Profile["learning"]["proactivity"];
       }
+    }
+    // v2.3: skill dict merge (topic → SkillLevel)
+    if (skill && typeof skill === "object") {
+      const VALID: ReadonlyArray<Profile["skill"][string]> = [
+        "novice",
+        "intermediate",
+        "advanced",
+        "expert",
+      ];
+      const next: Profile["skill"] = { ...state.profile.skill };
+      for (const [topic, raw] of Object.entries(skill)) {
+        if (!topic) continue;
+        if (raw === null || raw === undefined || raw === "") {
+          delete next[topic];
+          continue;
+        }
+        if (typeof raw !== "string") continue;
+        const lvl = raw as Profile["skill"][string];
+        if (!VALID.includes(lvl)) continue;
+        next[topic] = lvl;
+      }
+      state.profile.skill = next;
     }
     saveProfile(state.profile);
     res.json(toPromptProfile(state.profile));
