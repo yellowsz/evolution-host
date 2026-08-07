@@ -746,6 +746,27 @@ export function createApp(opts: { state?: HostState } = {}) {
     res.json(result);
   });
 
+  // ── /api/test/reset (E2E only) ───────────────────────────────
+  // Wipes all runtime data files and resets in-memory state. Safe
+  // because there's no auth yet (single-user); meant for Playwright
+  // beforeEach hooks so each test starts from a clean slate.
+  app.post("/api/test/reset", async (_req, res) => {
+    const { existsSync, rmSync, readdirSync } = await import("fs");
+    if (existsSync("data")) {
+      for (const f of readdirSync("data")) {
+        if (f === ".gitkeep") continue;
+        try {
+          rmSync(`data/${f}`, { recursive: true, force: true });
+        } catch {
+          /* noop */
+        }
+      }
+    }
+    state.profile = loadProfile();
+    state.history = [];
+    res.json({ ok: true });
+  });
+
   // ── /api/rcto-templates (built-in R-C-T-O templates) ─────────
   app.get("/api/rcto-templates", (_req, res) => {
     res.json({ templates: listTemplates() });

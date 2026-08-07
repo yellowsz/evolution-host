@@ -9,6 +9,7 @@ import { LogTabs } from "./components/LogTabs";
 import { PromptPanel } from "./components/PromptPanel";
 import { ConversationList } from "./components/ConversationList";
 import { SettingsModal } from "./components/SettingsModal";
+import { ShortcutsModal, installKeyboardShortcuts } from "./components/ShortcutsModal";
 import {
   api,
   type ChatMessage,
@@ -60,6 +61,7 @@ export function App() {
     startedAt: number;
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme());
   const streamHandleRef = useRef<{ cancel: () => void } | null>(null);
 
@@ -73,6 +75,9 @@ export function App() {
   const cycleTheme = useCallback(() => {
     setTheme((t) => (t === "auto" ? "light" : t === "light" ? "dark" : "auto"));
   }, []);
+
+  // v2.3: keyboard shortcuts (registered AFTER handleUnpinMode is declared)
+  // — see useEffect at end of component.
 
   const hasRCTO = useMemo(() => lastMessageHasRCTO(messages), [messages]);
 
@@ -246,6 +251,40 @@ export function App() {
     }
   }, [activeId]);
 
+  // v2.3: keyboard shortcuts — registered after handleUnpinMode is in scope.
+  useEffect(() => {
+    return installKeyboardShortcuts({
+      onModeDigit: (n) => {
+        if (n === 0) {
+          handleUnpinMode();
+          return;
+        }
+        const mode: ModeGrid = (["A🟢", "A🟡", "B🟢", "B🟡"] as const)[n - 1];
+        const btn = Array.from(
+          document.querySelectorAll<HTMLButtonElement>(".mode-btn"),
+        ).find((b) => b.textContent?.trim() === mode);
+        if (btn) btn.click();
+        else {
+          window.dispatchEvent(
+            new CustomEvent("host:set-mode", { detail: mode }),
+          );
+        }
+      },
+      onShowShortcuts: () => setShortcutsOpen((v) => !v),
+      onFocusInput: () => {
+        const ta = document.querySelector<HTMLTextAreaElement>(".prompt .textarea");
+        ta?.focus();
+      },
+      onSend: () => {
+        const ta = document.querySelector<HTMLTextAreaElement>(".prompt .textarea");
+        if (!ta || !ta.value.trim()) return;
+        const sendBtn = document.querySelector<HTMLButtonElement>(".prompt .send");
+        sendBtn?.click();
+      },
+      onToggleTheme: () => cycleTheme(),
+    });
+  }, [handleUnpinMode, cycleTheme]);
+
   const handleRenameConversation = useCallback(
     async (id: string, title: string) => {
       await api.renameConversation(id, title);
@@ -359,9 +398,16 @@ export function App() {
           <button
             className="theme-btn"
             onClick={cycleTheme}
-            title={`主题：${theme === "auto" ? "跟随系统" : theme === "light" ? "浅色" : "深色"}（点击切换）`}
+            title={`主题：${theme === "auto" ? "跟随系统" : theme === "light" ? "浅色" : "深色"}（点击切换；快捷键 Ctrl+/）`}
           >
             {theme === "dark" ? "🌙" : theme === "light" ? "☀️" : "🖥️"}
+          </button>
+          <button
+            className="shortcuts-btn"
+            onClick={() => setShortcutsOpen(true)}
+            title="快捷键面板（按 ? 也行）"
+          >
+            ⌨
           </button>
         </div>
       </header>
@@ -445,6 +491,10 @@ export function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSaved={handleSettingsSaved}
+      />
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );

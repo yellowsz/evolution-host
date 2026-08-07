@@ -1337,3 +1337,44 @@ button.stop:hover {
 }
 .theme-btn:hover { background: var(--user-bg); border-color: var(--accent); }
 
+/* ── v2.3: shortcuts button + modal ───────────────────────── */
+.shortcuts-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  cursor: pointer;
+  font-size: 14px;
+}
+.shortcuts-btn:hover { background: var(--user-bg); border-color: var(--accent); }
+.shortcuts-modal { width: min(560px, 92vw); }
+.shortcuts-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.shortcut-row:last-child { border-bottom: 0; }
+.shortcut-keys {
+  display: flex;
+  gap: 3px;
+  min-width: 120px;
+}
+.shortcut-keys kbd {
+  display: inline-block;
+  padding: 2px 8px;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 1px 0 var(--border);
+}
+.shortcut-desc { color: var(--fg); font-size: 13px; }
+
