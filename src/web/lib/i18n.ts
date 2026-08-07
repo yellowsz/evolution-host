@@ -13,6 +13,7 @@ export const TAB_LABELS: Record<string, string> = {
   learned: "🧠 已学到的",
   prompts: "📦 提示词库",
   profile: "👤 个人设置",
+  search: "🔍 全局搜索",
 };
 
 // ── Mode grid labels ────────────────────────────────────────────

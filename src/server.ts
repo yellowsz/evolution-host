@@ -86,6 +86,7 @@ import {
   buildAutoSediment,
   persistAutoSediment,
 } from "./sediment-analyzer.js";
+import { globalSearch } from "./search.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -726,6 +727,18 @@ export function createApp(opts: { state?: HostState } = {}) {
   // ── /api/rcto-templates (built-in R-C-T-O templates) ─────────
   app.get("/api/rcto-templates", (_req, res) => {
     res.json({ templates: listTemplates() });
+  });
+
+  // ── /api/search (global search across conversations + prompts) ─
+  app.get("/api/search", (req: Request, res: Response) => {
+    const q = String((req.query?.q as string) ?? "").trim();
+    if (q.length < 2) {
+      return res
+        .status(400)
+        .json({ error: "query (string, >= 2 chars) required" });
+    }
+    const r = globalSearch(q);
+    res.json({ query: q, ...r });
   });
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "未找到" }));

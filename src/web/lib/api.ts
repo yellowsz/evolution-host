@@ -271,6 +271,28 @@ export const api = {
   // ── R-C-T-O templates (built-in) ────────────────────────────
   rctoTemplates: (signal?: AbortSignal) =>
     getJSON<{ templates: RctoTemplate[] }>("/api/rcto-templates", signal),
+
+  // ── global search (v2.3) ─────────────────────────────────────
+  search: (q: string, signal?: AbortSignal) =>
+    getJSON<{
+      query: string;
+      messages: Array<{
+        kind: "message";
+        id: string;
+        label: string;
+        snippet: string;
+        ts: string;
+        mode?: string;
+      }>;
+      prompts: Array<{
+        kind: "prompt";
+        id: string;
+        label: string;
+        snippet: string;
+        ts: string;
+        mode?: string;
+      }>;
+    }>(`/api/search?q=${encodeURIComponent(q)}`, signal),
   patchProfile: (body: {
     style?: { verbosity?: string; tone?: string; lang?: string };
     learning?: { preference?: string; proactivity?: string };

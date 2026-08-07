@@ -21,7 +21,7 @@ import {
   BEHAVIOR_LABELS,
 } from "../lib/i18n";
 
-type TabKey = "profile" | "interactions" | "candidates" | "optimization" | "learned" | "prompts";
+type TabKey = "profile" | "interactions" | "candidates" | "optimization" | "learned" | "prompts" | "search";
 
 const TAB_ORDER: TabKey[] = [
   "interactions",
@@ -30,6 +30,7 @@ const TAB_ORDER: TabKey[] = [
   "learned",
   "prompts",
   "profile",
+  "search",
 ];
 
 export function LogTabs({
@@ -114,6 +115,7 @@ export function LogTabs({
             {key === "learned" && (
               <span className="count">({interactions.length})</span>
             )}
+            {key === "search" && <span>🔍</span>}
           </button>
         ))}
       </div>
@@ -136,6 +138,15 @@ export function LogTabs({
           <LearnedView prefs={state.learned_preferences} />
         )}
         {activeTab === "prompts" && <PromptLibrary />}
+        {activeTab === "search" && <SearchView onOpen={(kind, id) => {
+          if (kind === "message") {
+            // switch to interactions tab — the message list shows ts but
+            // not specific message; user can scroll. Future: deep-link.
+            setActiveTab("interactions");
+          } else {
+            setActiveTab("prompts");
+          }
+        }} />}
       </div>
     </div>
   );
@@ -292,4 +303,136 @@ function shortTs(ts: string): string {
   const d = new Date(ts);
   if (isNaN(d.getTime())) return ts;
   return d.toLocaleTimeString();
+}
+
+// ─── Global Search (v2.3) ───────────────────────────────────────
+
+interface SearchHit {
+  kind: "message" | "prompt";
+  id: string;
+  label: string;
+  snippet: string;
+  ts: string;
+  mode?: string;
+}
+
+function SearchView({
+  onOpen,
+}: {
+  onOpen: (kind: "message" | "prompt", id: string) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<{
+    messages: SearchHit[];
+    prompts: SearchHit[];
+  }>({ messages: [], prompts: [] });
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (q.trim().length < 2) {
+      setHits({ messages: [], prompts: [] });
+      return;
+    }
+    const ctl = new AbortController();
+    setSearching(true);
+    const t = setTimeout(() => {
+      api
+        .search(q, ctl.signal)
+        .then((r) => {
+          setHits({ messages: r.messages, prompts: r.prompts });
+          setSearching(false);
+        })
+        .catch((e) => {
+          if ((e as Error).name !== "AbortError") setSearching(false);
+        });
+    }, 200); // small debounce
+    return () => {
+      ctl.abort();
+      clearTimeout(t);
+    };
+  }, [q]);
+
+  return (
+    <div className="search-view">
+      <input
+        className="search-input"
+        placeholder="搜索所有会话和提示词（≥ 2 字）"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        autoFocus
+      />
+      {q.trim().length < 2 ? (
+        <div className="empty">输入至少 2 个字开始搜索</div>
+      ) : searching ? (
+        <div className="empty">搜索中…</div>
+      ) : hits.messages.length === 0 && hits.prompts.length === 0 ? (
+        <div className="empty">没有匹配结果</div>
+      ) : (
+        <div className="search-results">
+          {hits.messages.length > 0 && (
+            <div className="search-section">
+              <h4>💬 会话消息 ({hits.messages.length})</h4>
+              {hits.messages.map((h, i) => (
+                <div
+                  key={`m-${i}`}
+                  className="search-hit search-hit-message"
+                  onClick={() => onOpen("message", h.id)}
+                >
+                  <div className="search-hit-head">
+                    <span className="search-hit-label">{h.label}</span>
+                    <span className="search-hit-mode">
+                      {h.mode === "assistant" ? "助手" : "你"}
+                    </span>
+                    <span className="search-hit-ts">{shortTs(h.ts)}</span>
+                  </div>
+                  <div className="search-hit-snippet">
+                    {highlightTerm(h.snippet, q)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {hits.prompts.length > 0 && (
+            <div className="search-section">
+              <h4>📦 提示词 ({hits.prompts.length})</h4>
+              {hits.prompts.map((h, i) => (
+                <div
+                  key={`p-${i}`}
+                  className="search-hit search-hit-prompt"
+                  onClick={() => onOpen("prompt", h.id)}
+                >
+                  <div className="search-hit-head">
+                    <span className="search-hit-label">{h.label}</span>
+                    {h.mode && (
+                      <span className="mode" data-mode={h.mode}>
+                        {h.mode}
+                      </span>
+                    )}
+                    <span className="search-hit-ts">{shortTs(h.ts)}</span>
+                  </div>
+                  <div className="search-hit-snippet">
+                    {highlightTerm(h.snippet, q)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function highlightTerm(text: string, term: string) {
+  const lower = text.toLowerCase();
+  const t = term.toLowerCase();
+  const idx = lower.indexOf(t);
+  if (idx < 0) return text;
+  return (
+    <>
+      {text.slice(0, idx)}
+      <mark>{text.slice(idx, idx + t.length)}</mark>
+      {text.slice(idx + t.length)}
+    </>
+  );
 }
