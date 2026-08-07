@@ -4,24 +4,13 @@
 // backend — no API key needed.
 
 import { test, expect } from "@playwright/test";
-import { existsSync, readdirSync, rmSync } from "fs";
 
-test.beforeAll(() => {
-  // Wipe persisted state so each test run starts from a clean slate.
-  // The webServer in playwright.config.ts will re-create the data/ dir
-  // on boot. Conversation history, prompts, profile — all reset.
-  if (existsSync("data")) {
-    for (const f of readdirSync("data")) {
-      // Drop ALL conversation JSONL files (not just the canonical ones)
-      // because we want a guaranteed-empty history regardless of any
-      // prior test runs that may have left files behind.
-      try {
-        rmSync(`data/${f}`, { recursive: true, force: true });
-      } catch {
-        /* noop */
-      }
-    }
-  }
+test.beforeEach(async ({ page }) => {
+  // Reset server state to guarantee a clean slate regardless of what
+  // other tests (or unit tests) wrote to data/.
+  await page.goto("/");
+  await page.request.post("/api/test/reset");
+  await page.goto("/");
 });
 
 test.describe("evolution-host UI smoke", () => {

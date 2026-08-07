@@ -1,6 +1,7 @@
 // src/web/App.tsx
 // Top-level layout: chat column + sidebar with tabs.
 // Phase 2: status bar + settings modal + mode display.
+// v2.3: theme toggle (dark/light/auto).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chat } from "./components/Chat";
@@ -17,6 +18,21 @@ import {
   type ConversationMeta,
 } from "./lib/api";
 import { MODE_DESC } from "./lib/i18n";
+
+type Theme = "auto" | "light" | "dark";
+
+function readStoredTheme(): Theme {
+  if (typeof window === "undefined") return "auto";
+  const v = window.localStorage.getItem("host:theme");
+  return v === "light" || v === "dark" ? v : "auto";
+}
+
+function applyTheme(t: Theme) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (t === "auto") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", t);
+}
 
 // Markers that indicate an assistant message contains a R-C-T-O block.
 // Used to decide whether to show the "继续完善" hint above the input.
@@ -44,7 +60,19 @@ export function App() {
     startedAt: number;
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState<Theme>(() => readStoredTheme());
   const streamHandleRef = useRef<{ cancel: () => void } | null>(null);
+
+  useEffect(() => {
+    applyTheme(theme);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("host:theme", theme);
+    }
+  }, [theme]);
+
+  const cycleTheme = useCallback(() => {
+    setTheme((t) => (t === "auto" ? "light" : t === "light" ? "dark" : "auto"));
+  }, []);
 
   const hasRCTO = useMemo(() => lastMessageHasRCTO(messages), [messages]);
 
@@ -327,6 +355,13 @@ export function App() {
             title="模型设置（切换 Provider / 配置 API Key / 选模型版本）"
           >
             ⚙ 模型设置
+          </button>
+          <button
+            className="theme-btn"
+            onClick={cycleTheme}
+            title={`主题：${theme === "auto" ? "跟随系统" : theme === "light" ? "浅色" : "深色"}（点击切换）`}
+          >
+            {theme === "dark" ? "🌙" : theme === "light" ? "☀️" : "🖥️"}
           </button>
         </div>
       </header>

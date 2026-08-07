@@ -24,7 +24,7 @@
   --code-bg: #ececef;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1014;
     --bg-elev: #16181d;
     --fg: #e5e6ea;
@@ -46,6 +46,31 @@
   .badge[data-backend="deepseek"] { background: #1f4429; color: #b7f5cd; }
   .badge[data-backend="anthropic"] { background: #4a2f1c; color: #ffd8b0; }
 }
+
+/* v2.3: explicit theme override. data-theme on <html> wins over
+   prefers-color-scheme. User picks via topbar toggle, persisted in
+   localStorage. */
+:root[data-theme="dark"] {
+  --bg: #0f1014;
+  --bg-elev: #16181d;
+  --fg: #e5e6ea;
+  --fg-soft: #9aa0a6;
+  --border: #262830;
+  --accent: #5fa8ff;
+  --tag-bg: #2a2d35;
+  --tag-warn: #3a2020;
+  --tag-warn-fg: #f88a8a;
+  --tag-ok: #1c2f22;
+  --tag-ok-fg: #8fd49e;
+  --tag-info: #1d2740;
+  --tag-info-fg: #9bbcf5;
+  --user-bg: #0e2a3f;
+  --assistant-bg: #1c1e25;
+  --code: #d8d8e0;
+  --code-bg: #20232a;
+}
+:root[data-theme="dark"] .badge[data-backend="deepseek"] { background: #1f4429; color: #b7f5cd; }
+:root[data-theme="dark"] .badge[data-backend="anthropic"] { background: #4a2f1c; color: #ffd8b0; }
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -1299,4 +1324,16 @@ button.stop:hover {
   border-radius: 6px;
   border: 1px solid var(--border);
 }
+
+/* ── v2.3: theme toggle button ─────────────────────────────── */
+.theme-btn {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.theme-btn:hover { background: var(--user-bg); border-color: var(--accent); }
 
