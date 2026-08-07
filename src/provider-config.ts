@@ -10,7 +10,7 @@
 //   2. env var ANTHROPIC_API_KEY → provider=anthropic, model=ANTHROPIC_MODEL
 //   3. otherwise → provider=mock
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from "fs";
 import { dirname } from "path";
 
 export type ProviderId = "mock" | "deepseek" | "anthropic";
@@ -132,6 +132,106 @@ export function loadProviderConfig(): ProviderConfig {
     /* fall through to env */
   }
   return configFromEnv();
+}
+
+// ─── Provider Presets (v2.3) ───────────────────────────────────
+// Save / load named config presets. Useful for users with multiple
+// API keys (work vs personal, prod vs staging).
+
+export const PRESETS_DIR = "data/providers";
+
+export interface ProviderPreset {
+  name: string;
+  provider: ProviderId;
+  model: string;
+  apiKey: string;
+  baseUrl?: string;
+  updatedAt: string;
+}
+
+function safeName(name: string): string {
+  // Trim + reject path traversal. Allowed chars: alphanumeric, _ - .
+  // Strip leading dots + collapse ".." to avoid ../../etc/passwd attacks.
+  let n = name.trim();
+  while (n.startsWith(".") || n.startsWith("/") || n.startsWith("\\")) {
+    n = n.slice(1);
+  }
+  n = n.replace(/[^a-zA-Z0-9_\-.]/g, "_");
+  n = n.replace(/\.\.+/g, ".");
+  n = n.replace(/^\.+/, "");
+  return n.slice(0, 64) || "default";
+}
+
+function presetPath(name: string): string {
+  return `${PRESETS_DIR}/${safeName(name)}.json`;
+}
+
+export function listPresets(): ProviderPreset[] {
+  if (!existsSync(PRESETS_DIR)) return [];
+  const out: ProviderPreset[] = [];
+  for (const f of readdirSync(PRESETS_DIR)) {
+    if (!f.endsWith(".json")) continue;
+    try {
+      const raw = readFileSync(`${PRESETS_DIR}/${f}`, "utf-8");
+      const p = JSON.parse(raw) as ProviderPreset;
+      if (p && typeof p.name === "string") out.push(p);
+    } catch {
+      /* skip */
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function getPreset(name: string): ProviderPreset | null {
+  const p = presetPath(name);
+  if (!existsSync(p)) return null;
+  try {
+    return JSON.parse(readFileSync(p, "utf-8")) as ProviderPreset;
+  } catch {
+    return null;
+  }
+}
+
+/** Save current config as a named preset (overwrites if exists). */
+export function savePreset(name: string, cfg?: ProviderConfig): ProviderPreset {
+  const c = cfg ?? loadProviderConfig();
+  const preset: ProviderPreset = {
+    name: safeName(name),
+    provider: c.provider,
+    model: c.model,
+    apiKey: c.apiKey,
+    baseUrl: c.baseUrl,
+    updatedAt: new Date().toISOString(),
+  };
+  mkdirSync(PRESETS_DIR, { recursive: true });
+  writeFileSync(presetPath(name), JSON.stringify(preset, null, 2));
+  return preset;
+}
+
+export function deletePreset(name: string): boolean {
+  const p = presetPath(name);
+  if (!existsSync(p)) return false;
+  try {
+    unlinkSync(p);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+/** Load a named preset as the current active config. */
+export function activatePreset(name: string): ProviderConfig | null {
+  const p = getPreset(name);
+  if (!p) return null;
+  const cfg: ProviderConfig = {
+    provider: p.provider,
+    apiKey: p.apiKey,
+    model: p.model,
+    baseUrl: p.baseUrl,
+    updatedAt: new Date().toISOString(),
+  };
+  saveProviderConfig(cfg);
+  return cfg;
 }
 
 /** Persist config. Creates `data/` if absent. */

@@ -15,6 +15,10 @@ import {
   defaultBaseUrl,
   AVAILABLE_MODELS,
   DEFAULT_MODEL,
+  listPresets,
+  savePreset,
+  activatePreset,
+  deletePreset,
   type ProviderConfig,
 } from "../src/provider-config.js";
 
@@ -213,5 +217,68 @@ describe("provider-config CRUD", () => {
       makeCfg({ provider: "deepseek", apiKey: "k", model: "m", baseUrl: undefined }),
     );
     expect(getActiveProviderInfo().baseUrl).toMatch(/^https?:\/\//);
+  });
+});
+
+// ─── provider presets (v2.3) ──────────────────────────────────
+
+describe("provider presets (v2.3)", () => {
+  beforeEach(() => {
+    try {
+      rmSync("data/providers", { recursive: true, force: true });
+    } catch {
+      /* noop */
+    }
+  });
+  afterEach(() => {
+    try {
+      rmSync("data/providers", { recursive: true, force: true });
+    } catch {
+      /* noop */
+    }
+  });
+
+  it("listPresets returns [] when none saved", () => {
+    expect(listPresets()).toEqual([]);
+  });
+
+  it("savePreset + listPresets round-trip", () => {
+    savePreset("work", makeCfg({ provider: "deepseek", apiKey: "sk-work", model: "deepseek-chat" }));
+    savePreset("home", makeCfg({ provider: "anthropic", apiKey: "sk-home", model: "claude-3-5-haiku-20241022" }));
+    const all = listPresets();
+    expect(all).toHaveLength(2);
+    expect(all.map((p) => p.name).sort()).toEqual(["home", "work"]);
+  });
+
+  it("activatePreset loads preset as current config", () => {
+    savePreset("staging", makeCfg({ provider: "deepseek", apiKey: "sk-stage", model: "deepseek-coder" }));
+    const cfg = activatePreset("staging");
+    expect(cfg).not.toBeNull();
+    expect(cfg!.provider).toBe("deepseek");
+    expect(cfg!.apiKey).toBe("sk-stage");
+    // And loadProviderConfig now reflects it
+    const loaded = loadProviderConfig();
+    expect(loaded.apiKey).toBe("sk-stage");
+  });
+
+  it("activatePreset returns null for unknown name", () => {
+    expect(activatePreset("nope")).toBeNull();
+  });
+
+  it("deletePreset removes file", () => {
+    savePreset("tmp", makeCfg({ provider: "deepseek", apiKey: "k", model: "m" }));
+    expect(listPresets()).toHaveLength(1);
+    expect(deletePreset("tmp")).toBe(true);
+    expect(listPresets()).toHaveLength(0);
+    expect(deletePreset("tmp")).toBe(false);
+  });
+
+  it("safeName strips path traversal and limits length", () => {
+    savePreset("../../etc/passwd", makeCfg({ provider: "deepseek", apiKey: "k", model: "m" }));
+    const all = listPresets();
+    expect(all).toHaveLength(1);
+    // Saved as sanitized name (no slashes, no '..')
+    expect(all[0].name).not.toContain("/");
+    expect(all[0].name).not.toContain("..");
   });
 });

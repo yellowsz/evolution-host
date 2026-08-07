@@ -1378,3 +1378,42 @@ button.stop:hover {
 }
 .shortcut-desc { color: var(--fg); font-size: 13px; }
 
+/* ── v2.3: provider presets ─────────────────────────────────── */
+.presets-row { margin-bottom: 8px; }
+.presets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.preset-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.preset-name {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.preset-name code {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+  background: var(--user-bg);
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+.preset-meta { font-size: 11px; color: var(--fg-soft); }
+.preset-actions { display: flex; gap: 4px; }
+.preset-adder {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+.preset-adder .settings-input { flex: 1 1 auto; }
+

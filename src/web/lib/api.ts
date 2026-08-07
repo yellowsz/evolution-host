@@ -271,6 +271,30 @@ export const api = {
       {},
     ),
 
+  // ── provider presets (v2.3) ─────────────────────────────────
+  providerPresets: (signal?: AbortSignal) =>
+    getJSON<{ presets: Array<{
+      name: string;
+      provider: ProviderId;
+      model: string;
+      apiKey: string;
+      baseUrl?: string;
+      updatedAt: string;
+    }> }>("/api/provider/presets", signal),
+  saveProviderPreset: (name: string) =>
+    postJSON<{ name: string }>("/api/provider/presets", { name }),
+  activateProviderPreset: (name: string) =>
+    postJSON<ProviderInfoView>(
+      `/api/provider/presets/${encodeURIComponent(name)}/activate`,
+      {},
+    ),
+  deleteProviderPreset: (name: string) =>
+    requestJSON<{ ok: true }>(
+      `/api/provider/presets/${encodeURIComponent(name)}`,
+      "DELETE",
+      undefined,
+    ),
+
   // ── R-C-T-O templates (built-in) ────────────────────────────
   rctoTemplates: (signal?: AbortSignal) =>
     getJSON<{ templates: RctoTemplate[] }>("/api/rcto-templates", signal),

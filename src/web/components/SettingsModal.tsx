@@ -34,18 +34,25 @@ export function SettingsModal({
     | { kind: "ok"; msg: string; latencyMs?: number }
     | { kind: "fail"; msg: string }
   >({ kind: "idle" });
+  const [presets, setPresets] = useState<
+    Array<{ name: string; provider: ProviderId; model: string; updatedAt: string }>
+  >([]);
+  const [presetName, setPresetName] = useState("");
 
   useEffect(() => {
     if (!open) return;
     const ctl = new AbortController();
-    api
-      .provider(ctl.signal)
-      .then((p) => {
+    Promise.all([
+      api.provider(ctl.signal),
+      api.providerPresets(ctl.signal),
+    ])
+      .then(([p, pr]) => {
         setInfo(p);
         setProvider(p.provider);
         setModel(p.model);
         setBaseUrl(p.baseUrl ?? "");
-        setApiKey(""); // always start blank — empty = preserve
+        setApiKey("");
+        setPresets(pr.presets);
       })
       .catch((e) => {
         if ((e as Error).name !== "AbortError")
@@ -101,6 +108,43 @@ export function SettingsModal({
     }
   }
 
+  async function saveAsPreset() {
+    if (!presetName.trim()) return;
+    try {
+      await api.saveProviderPreset(presetName.trim());
+      const pr = await api.providerPresets();
+      setPresets(pr.presets);
+      setPresetName("");
+    } catch (e) {
+      setStatus({ kind: "error", msg: (e as Error).message });
+    }
+  }
+
+  async function activatePreset(name: string) {
+    try {
+      const updated = await api.activateProviderPreset(name);
+      setInfo(updated);
+      setProvider(updated.provider);
+      setModel(updated.model);
+      setBaseUrl(updated.baseUrl ?? "");
+      setApiKey(""); // reset; preset already has key on server
+      onSaved?.();
+    } catch (e) {
+      setStatus({ kind: "error", msg: (e as Error).message });
+    }
+  }
+
+  async function deletePresetByName(name: string) {
+    if (!confirm(`删除预设「${name}」？`)) return;
+    try {
+      await api.deleteProviderPreset(name);
+      const pr = await api.providerPresets();
+      setPresets(pr.presets);
+    } catch (e) {
+      setStatus({ kind: "error", msg: (e as Error).message });
+    }
+  }
+
   return (
     <div className="settings-backdrop" onClick={onClose}>
       <div className="settings-modal" onClick={(e) => e.stopPropagation()}>
@@ -109,6 +153,58 @@ export function SettingsModal({
           <button className="settings-close" onClick={onClose} aria-label="关闭">
             ✕
           </button>
+        </div>
+
+        <div className="settings-section">
+          <label className="settings-label">预设 (Presets)</label>
+          <div className="presets-row">
+            {presets.length === 0 ? (
+              <div className="settings-help">还没有预设。先填好下面表单 → 点「保存为预设」</div>
+            ) : (
+              <div className="presets-list">
+                {presets.map((p) => (
+                  <div key={p.name} className="preset-item">
+                    <span className="preset-name">
+                      <code>{p.name}</code>
+                      <span className="preset-meta">
+                        {PROVIDER_LABELS[p.provider] ?? p.provider} · {p.model}
+                      </span>
+                    </span>
+                    <span className="preset-actions">
+                      <button
+                        className="settings-btn-small"
+                        onClick={() => activatePreset(p.name)}
+                      >
+                        激活
+                      </button>
+                      <button
+                        className="settings-btn-small danger"
+                        onClick={() => deletePresetByName(p.name)}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="preset-adder">
+            <input
+              className="settings-input"
+              placeholder="预设名（如 work / home / staging）"
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+            />
+            <button
+              className="settings-btn-small"
+              disabled={!presetName.trim()}
+              onClick={saveAsPreset}
+              title="把当前表单里的配置存为预设"
+            >
+              💾 保存为预设
+            </button>
+          </div>
         </div>
 
         <div className="settings-body">

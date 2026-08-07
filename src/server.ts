@@ -78,7 +78,12 @@ import {
   testActiveProvider,
   publicView,
   AVAILABLE_MODELS,
+  listPresets,
+  savePreset,
+  deletePreset,
+  activatePreset,
   type ProviderId,
+  type ProviderPreset,
 } from "./provider-config.js";
 import { listTemplates } from "./rcto-templates.js";
 import { diffRcto, extractRctoBody, type RctoDiff } from "./rcto-diff.js";
@@ -744,6 +749,36 @@ export function createApp(opts: { state?: HostState } = {}) {
   app.post("/api/provider/test", async (_req, res) => {
     const result = await testActiveProvider();
     res.json(result);
+  });
+
+  // ── /api/provider/presets (v2.3) ────────────────────────────
+  app.get("/api/provider/presets", (_req, res) => {
+    res.json({ presets: listPresets() });
+  });
+
+  app.post("/api/provider/presets", (req: Request, res: Response) => {
+    const { name } = (req.body ?? {}) as { name?: unknown };
+    if (typeof name !== "string" || name.trim().length === 0) {
+      return res.status(400).json({ error: "name (string) required" });
+    }
+    try {
+      const saved = savePreset(name);
+      res.status(201).json(saved);
+    } catch (e) {
+      res.status(500).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/provider/presets/:name/activate", (req: Request, res: Response) => {
+    const cfg = activatePreset(req.params.name);
+    if (!cfg) return res.status(404).json({ error: "preset not found" });
+    res.json(publicView(cfg));
+  });
+
+  app.delete("/api/provider/presets/:name", (req: Request, res: Response) => {
+    const ok = deletePreset(req.params.name);
+    if (!ok) return res.status(404).json({ error: "preset not found" });
+    res.json({ ok: true });
   });
 
   // ── /api/test/reset (E2E only) ───────────────────────────────
