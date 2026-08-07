@@ -1,0 +1,317 @@
+# evolution-host · v2.1
+
+> 把用户模糊的自然语言需求 → 转成严谨、可执行的结构化提示词（R-C-T-O）。
+> 同时让用户**在过程中学会**自己写更好的提示词。
+
+一个本地优先的"提示词生成 + 学习伴侣"——不是聊天机器人，而是一座**提示词工厂**。
+
+![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange)
+
+---
+
+## 一、它解决什么问题
+
+写 LLM 提示词时常见的痛点：
+
+- **无从下手**：脑子里有想法，但不知道该怎么表达
+- **深度不够**：第一版提示词太浅，跑出来效果差
+- **不会迭代**：不知道在哪里加约束、加例子、加格式
+- **学不到东西**：每次都从零开始，永远只能写平庸的 prompt
+
+evolution-host 把这些都纳入流程。每次交互都走 **结构化输出**（R-C-T-O 格式），并在 **A🟢 模式**下用反问 + 拆解把"为什么这么写"讲透。
+
+---
+
+## 二、2×2 模式矩阵
+
+|                  | **🅰️ 询问**（先问再给）   | **🅱️ 直接**（直接给）         |
+| :--------------- | :--------------------- | :------------------------ |
+| **🟢 学习**        | A🟢 反问中给知识          | B🟢 直接给 + 拆解教学           |
+| **🟡 行动**        | A🟡 简短问后给（≤2 问）   | B🟡 0 问直接给完整 R-C-T-O     |
+
+| 模式       | 一句话含义                                | 何时用                          |
+| :-------- | :-------------------------------------- | :---------------------------- |
+| **A🟢**   | 边问边讲，把"为什么这么写"讲透                  | 学习新技术、想理解底层逻辑             |
+| **A🟡**   | 简短确认后给，最多 2 问                       | 知道大概方向，需要补 1-2 个关键约束       |
+| **B🟢**   | 直接给 spec，再讲"为什么这么写"               | 有想法但想学一些最佳实践               |
+| **B🟡**   | 0 问直接给                                | 赶时间、不在乎学不学                  |
+
+新用户默认 **A🟢**。`optimization_log` 会根据你多次的 hurry / engaged 信号自动切档（≥3 次"赶时间"自动 B🟡、≥3 次认真回答自动 A🟢）。
+
+---
+
+## 三、安装与运行
+
+### 准备
+
+- Node.js **20+**（Node 18 也行，但 20+ 跑 fetch 流式更稳）
+- 一个 DeepSeek API key（[https://platform.deepseek.com](https://platform.deepseek.com) 免费注册）
+- 或者 Anthropic API key（[https://console.anthropic.com](https://console.anthropic.com)）
+- 没有 key？也行——自动跑 mock backend，所有回复都是脚本化的 R-C-T-O
+
+### 安装
+
+```bash
+git clone <this-repo>
+cd evolution-host
+npm install
+cp .env.example .env
+# 编辑 .env，把 DEEPSEEK_API_KEY=sk-... 填进去（可选）
+```
+
+### 跑
+
+```bash
+npm run web        # 一条命令构建 React + 启动 Express，端口 3939
+# 或
+npm run web:dev    # Vite :5173 + 服务端 :3939（带 HMR，适合开发前端）
+
+# 浏览器打开
+# http://localhost:3939
+```
+
+### 第一次启动会做什么
+
+1. 自动建空 profile（`data/profile.json`）
+2. 自动建第一个空对话（`data/conversations.json`）
+3. 你发的每条消息都会即时存到 `data/conversation-<id>.jsonl`
+
+要重置回全新用户状态：`npm run reset`。
+
+---
+
+## 四、你能用它干什么
+
+| 场景                     | 怎么用                                            |
+| :--------------------- | :--------------------------------------------- |
+| **写一个登录页的 R-C-T-O** | `B🟡 写一个登录页的提示词`                          |
+| **学习新领域**              | `A🟢 帮我拆解分布式锁`                              |
+| **沉淀团队经验**            | 模型回复里有可复用结论时 → 点气泡右侧 ↓，导出整个对话      |
+| **积累经验库**              | 对话中模型自动解析"💡 沉淀建议" → `/api/promote` 入库 |
+| **自学习你的偏好**            | 给气泡点赞 👍 / 踩 👎，host 累计 accepted/modified 计数 |
+| **多任务并行**              | 左侧栏"+ 新会话"，每个会话独立的 JSONL 历史         |
+| **微调风格**               | Profile tab 直接改 verbosity / tone / lang，保存后下次立刻生效 |
+
+---
+
+## 五、架构
+
+```
+Browser (http://localhost:3939)
+├─ 左侧栏：对话列（switch / rename / delete / export）
+├─ 主区：
+│  ├─ Chat —— Markdown 渲染（含代码高亮）
+│  ├─ 流式气泡（token-by-token 出现）
+│  └─ PromptPanel —— 模式按钮 + 输入框 + ■ Stop（中途取消）
+└─ 右侧栏：5 个 tab
+   ├─ Interactions —— 每轮的模式 / 信号 / 场景
+   ├─ Candidates    —— 待沉淀的结论候选
+   ├─ Optimizations —— 模式切换 / 用户毕业事件
+   ├─ Learned       —— 从日志派生的用户偏好
+   └─ Profile       —— 当前 profile + 编辑表单
+```
+
+```
+Server (Express, 同一进程)
+├─ /                → static dist/ (Vite build)
+├─ /api/message     → 同步：mock backend 立即返回
+├─ /api/stream      → SSE：DeepSeek / Anthropic 流式
+├─ /api/conversations → 多会话 CRUD
+├─ /api/feedback    → 👍/👎 写回 accepted/modified 计数
+├─ /api/profile     → GET 拉取 / PATCH 编辑（verbosity/tone/…）
+└─ /api/logs/*      → 各种日志的 JSON 视图
+```
+
+数据落地：
+
+```
+data/
+├─ profile.json                       ← 跨会话：偏好 / 计数器 / 经验 / 自优化日志
+├─ conversations.json                 ← 对话列表 + active_id
+├─ conversation-<id>.jsonl             ← 每个对话一对 user/assistant 行
+├─ interaction_log.jsonl               ← 跨会话：每轮精简事件
+└─ turn_diagnostics.jsonl              ← 跨会话：每轮详细信号
+```
+
+所有 `data/*.json` 和 `data/*.jsonl` 都在 `.gitignore` 里——`git clone` 后从空状态开始。
+
+---
+
+## 六、文件树（关键部分）
+
+```
+evolution-host/
+├── prompts/
+│   └── SYSTEM_PROMPT.md            ← 模型身份 + R-C-T-O 框架 + "理解需求先于写"
+├── src/                            ← 后端（Node）
+│   ├── types.ts                    ← Profile / HostState / Scenario / ModeGrid
+│   ├── profile.ts                  ← profile CRUD + toPromptProfile()（注入 LLM 的瘦版）
+│   ├── experience.ts               ← 关键词匹配 + 不耐烦信号
+│   ├── mock-model.ts               ← 后端 mock（脚本化 R-C-T-O）
+│   ├── host.ts                     ← 7 步 host contract；onUserMessage / onUserMessageStream
+│   ├── server.ts                   ← Express + 12 个端点 + 状态串行化
+│   ├── conversations.ts            ← 多会话 CRUD + 历史迁移
+│   ├── log-format.ts               ← 跨会话日志写入
+│   ├── stream.ts                   ← SSE helpers + parseSseEvents
+│   ├── learned.ts                  ← 派生（不持久化）用户偏好摘要
+│   ├── keywords.ts                 ← 共享：hurry / impatience / scenario 正则
+│   ├── calibrate.ts                ← 校准提醒（10 轮一次）
+│   ├── lock-check.ts               ← 锁定模块触碰检测
+│   ├── parser.ts                   ← R-C-T-O 解析（💡 沉淀建议 → candidate）
+│   ├── self-optimize.ts            ← 自优化协议（≥3 次同向信号切档）
+│   ├── cli.ts                      ← 命令行 REPL
+│   ├── cli-promote.ts              ← 手动 promote sediment
+│   └── web/                        ← 前端（React）
+│       ├── main.tsx
+│       ├── App.tsx
+│       ├── styles.css
+│       ├── lib/api.ts               ← 类型 + fetch wrappers
+│       └── components/
+│           ├── Chat.tsx
+│           ├── LogTabs.tsx
+│           ├── PromptPanel.tsx
+│           ├── ConversationList.tsx
+│           ├── ProfileEdit.tsx
+│           └── Markdown.tsx
+├── scripts/
+│   ├── guided-tour.ts              ← npm run tour
+│   └── reset-profile.cjs           ← npm run reset
+├── tests/                          ← 152 个 vitest 用例
+├── data/.gitkeep                   ← 让 data/ 目录进版本控制
+├── index.html                      ← Vite 入口
+├── vite.config.ts
+├── tsconfig.json
+├── package.json
+└── .env.example
+```
+
+---
+
+## 七、命令行工具
+
+| 命令              | 干什么                                          |
+| :--------------- | :------------------------------------------- |
+| `npm run web`    | Vite build + 启动服务器，端口 3939                   |
+| `npm run web:dev` | Vite :5173 + tsx watch :3939，前后端 HMR              |
+| `npm run cli`     | 命令行 REPL（不开浏览器）                            |
+| `npm run tour`    | 8 段引导脚本（自动跑一遍，演示全流程）                  |
+| `npm run demo`    | v2 风格的旧 demo                                 |
+| `npm run reset`   | 抹掉 data/，回到全新用户状态                          |
+| `npm run promote` | 手动审视 `data/candidates.jsonl` 并写入 `experience.json` |
+| `npm test`        | 跑 152 个 vitest                                 |
+| `npm run typecheck` | `tsc --noEmit`                              |
+
+---
+
+## 八、API 一览（HTTP）
+
+完整列表在源码注释里，这里给个常用速查：
+
+| Method | Path                          | 说明                          |
+| :----- | :---------------------------- | :--------------------------- |
+| `GET`  | `/api/state`                   | 后端 + 模式 + 计数 + learned 派生       |
+| `GET`  | `/api/profile`                 | profile 瘦视图（注入 LLM 用的）         |
+| `PATCH`| `/api/profile`                 | 编辑 verbosity / tone / lang     |
+| `GET`  | `/api/history`                 | 当前 active 对话的 user/assistant 列表 |
+| `POST` | `/api/message`                 | 同步发消息（mock 用）              |
+| `POST` | `/api/stream`                  | SSE 流式（live 用）               |
+| `GET`  | `/api/conversations`           | 多会话列表 + active_id           |
+| `POST` | `/api/conversations`           | 新建对话                         |
+| `PATCH`| `/api/conversations/:id`       | 重命名                           |
+| `POST` | `/api/conversations/:id/activate` | 切换 active                 |
+| `DELETE`| `/api/conversations/:id`     | 删除（含 JSONL）                  |
+| `GET`  | `/api/conversations/:id/export.md` | 导出为 markdown 下载       |
+| `POST` | `/api/feedback`                | 👍 / 👎 写回 accepted/modified  |
+| `GET`  | `/api/learned`                 | 派生（不持久化）用户偏好摘要           |
+| `POST` | `/api/reset`                   | 清空当前对话历史                  |
+| `POST` | `/api/calibrate-done`          | 标记校准已完成                   |
+| `GET`  | `/api/logs/{interactions,candidates,optimization,diagnostics}` | 各类日志       |
+| `POST` | `/api/promote`                 | 把一个候选沉淀进 experience.json |
+
+---
+
+## 九、自优化协议
+
+监听五类信号：
+
+- **hurry** — 用户的输入含"赶时间/别问/直接给/要快/快点/立刻"
+- **engaged** — 输入 >30 字符且含问号/句号（认真回答）
+- **accepted** — 用户上一轮给的是 R-C-T-O，本轮输入 <20 字符且无修改词（用户接受了）
+- **modified** — 输入含"改/换/不对/不要/去掉/再加"（用户在改）
+- **quiz_code** — 未来用：用户答对了小测验
+
+`optimization_log` 每条记录一次切档：
+
+- ≥3 次 hurry 且当前不在 B🟡 → 切 B🟡
+- ≥3 次 engaged 且当前不在 A🟢 → 切 A🟢
+- new_user 毕业条件：≥5 轮 + (≥2 quiz 正确 或 ≥3 accepted) → 切 A🟡
+
+每条都写入 `optimization_log`，可在侧栏"Optimizations" tab 看。
+
+---
+
+## 十、设计取舍
+
+- **R-C-T-O 是固定的产物格式**——不论任何模式，输出都是这个结构。区别只在"先问再给"还是"先给再问"。
+- **profile 是跨会话共享**——你的 mode_grid / 计数器 / 经验库不会因为切会话而丢。
+- **learned preferences 不持久化**——每次 `/api/state` 调用实时派生（纯函数 `summarize()`），避免 stale 数据。
+- **per-state Promise-chain 串行化**——同一个 HostState 同一时刻只处理一个 turn，避免 history 乱序。
+- **取消信号绑到 `res.on("close")`**——不是 `req.on("close")`，后者在 Node 18+ 下会在 body 解析完就触发，导致 fetch 立即 abort（这是个真实踩过的坑）。
+- **mock backend 是脚本化的**——不调 LLM，跑得飞快、所有路径都覆盖，便于测试和离线用。
+- **HTML 直渲染不安全**——`react-markdown` v9 默认不渲染 raw HTML（AST → React 自动转义）。如果你以后想加 `rehype-raw`，必须同时加 `rehype-sanitize`。
+
+---
+
+## 十一、测试
+
+```
+npm test
+```
+
+152 个 vitest 用例覆盖：
+
+- `calibrator.ts` — 校准触发条件（每 10 轮一次，重置等）
+- `cli-promote.ts` — 手工 promote 流程（已用 readline）
+- `conversations.ts` — CRUD、隔离、首启动迁移
+- `evals.ts` — YAML 用例 schema
+- `experience.test.ts` — 关键词匹配 + 不耐烦计数语义
+- `host.test.ts` — host 7 步契约、A🟢 追问-答流程、accepted 信号
+- `keywords.test.ts` — 共享正则：hurry / impatience / scenario
+- `learned.test.ts` — 派生（不持久化）函数
+- `lock-check.test.ts` — 锁定模块触碰检测（ASCII / 中文）
+- `parser.test.ts` — 沉淀候选 + 更新提案解析
+- `profile.test.ts` — toPromptProfile() 字段剥离
+- `provider.test.ts` — DeepSeek / Anthropic / mock 三态选择 + URL/header 校验
+- `renderer.test.ts` — renderer.ts 模板变量
+- `self-optimize.test.ts` — 阈值切档 / 毕业条件
+- `server.test.ts` — Express 端点 + per-state 互斥 + 并发安全
+- `stream.test.ts` — SSE helpers + 解析器
+
+---
+
+## 十二、踩过的坑（防止你重复掉进去）
+
+1. **`req.on("close")` 在 Node 18+ Express 下过早触发**——body 解析完就发，会让 AbortSignal 在 fetch 之前就 `aborted=true`。要绑 `res.on("close")`。
+2. **DeepSeek 上游 fetch 不能用 `signal` 中断**——`req.on("close")` 误触发 → signal abort → fetch 立即 AbortError → 客户端拿不到任何 token。**修复后**用 `res.on("close")`。
+3. **Promise settlement 必须单点**——之前 `outerResolve/outerReject` 散落在多处（done 事件里、catch 里、循环退出后），任何一个路径没触发到就永远挂着。统一在 finally 单点 settle + `settled` 布尔硬保证 at-most-once。
+4. **mock-model 修改很诱人但很危险**——`A🟢` 追问 → 答 的修复里，原本想给 mock 加 "Restated:" 前缀，会让所有 test fixture 失效。最后用 SYSTEM_PROMPT 改写来代替，mock 不动。
+5. **AbortError 误显示为错误**——`(error: This operation was aborted)` 的来源是服务端 race：客户端 abort 后服务端在 finally 里写了 error event，被 race 到客户端。修复：服务端检测 `res.writableEnded`，客户端 catch 把任何 message 含 "abort" 的归为 silent cancel。
+7. **`<pre>{content}</pre>` 渲染 R-C-T-O**——之前 Chat 组件直接用 `<pre>` 渲染整个 reply，标题、代码块、表格全是裸文本。加 `react-markdown` + `rehype-highlight` 立刻可读。
+
+---
+
+## 十三、贡献 / 反馈
+
+当前阶段是**个人项目**（license 见 `LICENSE`，默认 MIT）。如果你 fork 后想加新模式、改 prompt、接新模型：
+
+1. 看 `src/keywords.ts`（共享正则）和 `src/types.ts`（类型约定）
+2. 后端核心在 `src/host.ts` 的 `onUserMessageStream`（live 后端走这里）
+3. 前端核心在 `src/web/App.tsx`（state 编排）和 `src/web/components/`
+
+跑 `npm run web:dev` 改前端、跑 `npm test` 看单测。
+
+---
+
+## License
+
+MIT — 见 [LICENSE](./LICENSE)。
