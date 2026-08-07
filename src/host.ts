@@ -36,7 +36,7 @@ import {
   detectScenario,
 } from "./keywords.js";
 import { appendEnrichedLog } from "./log-format.js";
-import { extractRCTO, addPrompt } from "./prompt-library.js";
+import { extractRCTO, addPrompt, topExamples } from "./prompt-library.js";
 import { activeConversationId, getConversation } from "./conversations.js";
 import {
   loadProviderConfig,
@@ -143,6 +143,7 @@ export async function onUserMessage(
     CURRENT_DATE: new Date().toISOString().slice(0, 10),
     IMPATIENCE_COUNT: String(detectImpatience(userInput, profile.interaction_count)),
     MODE: (process.env.MODE as PromptVars["MODE"]) || "normal",
+    FEW_SHOT_EXAMPLES: buildFewShot(),
   };
 
   // ⑤ render prompt
@@ -320,6 +321,25 @@ function activeConvPinnedMode(): ModeGrid | null {
   return getConversation(activeConversationId())?.pinned_mode ?? null;
 }
 
+/**
+ * v2.3: build the FEW_SHOT_EXAMPLES block for the system prompt.
+ * Returns a markdown string with up to 3 user-approved examples,
+ * or an empty string if no examples exist. Each example is labelled
+ * `[EXP-{id}]` so the model can reference it in generated R-C-T-O
+ * ("按 EXP-001 范例的方式写").
+ */
+function buildFewShot(): string {
+  const examples = topExamples(3);
+  if (examples.length === 0) return "";
+  const blocks = examples.map(
+    (e, i) =>
+      `\n### 📚 范例 ${i + 1} · [EXP-${e.id.slice(0, 6)}]\n` +
+      `> ${e.title || "（无标题）"} · 场景：${e.scenario || "—"} · 模式：${e.mode || "—"}\n\n` +
+      e.body,
+  );
+  return blocks.join("\n\n---\n");
+}
+
 /** Best-effort: figure out which mode the mock reply came from. */
 function detectModeFromReply(reply: string): ModeGrid {
   if (reply.includes("B🟡") && !reply.includes("A🟢") && !reply.includes("A🟡") && !reply.includes("B🟢")) return "B🟡";
@@ -360,6 +380,7 @@ export async function onUserMessageStream(
     CURRENT_DATE: new Date().toISOString().slice(0, 10),
     IMPATIENCE_COUNT: String(detectImpatience(userInput, profile.interaction_count)),
     MODE: (process.env.MODE as PromptVars["MODE"]) || "normal",
+    FEW_SHOT_EXAMPLES: buildFewShot(),
   };
 
   const prompt = renderPrompt("prompts/SYSTEM_PROMPT.md", vars);

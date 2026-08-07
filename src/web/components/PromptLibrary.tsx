@@ -1,15 +1,17 @@
 // src/web/components/PromptLibrary.tsx
 // Right-sidebar tab. Lists every R-C-T-O extracted from assistant replies.
-// Each card: title, mode, scenario snippet, timestamp, [Copy/View/Delete].
-// "Export all" downloads /api/prompts/export.md as a markdown attachment.
+// v2.3: ⭐ toggle to mark as few-shot example; filter tabs.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import type { PromptEntry } from "../../types";
+
+type Filter = "all" | "examples";
 
 export function PromptLibrary() {
   const [entries, setEntries] = useState<PromptEntry[]>([]);
   const [selected, setSelected] = useState<PromptEntry | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,7 +27,6 @@ export function PromptLibrary() {
     }
   };
 
-  // Poll on mount + every 2s (small file; polling matches other tabs).
   useEffect(() => {
     const ctl = new AbortController();
     fetchEntries(ctl.signal);
@@ -35,6 +36,15 @@ export function PromptLibrary() {
       window.clearInterval(id);
     };
   }, []);
+
+  const visible = useMemo(
+    () => (filter === "examples" ? entries.filter((e) => e.isExample) : entries),
+    [entries, filter],
+  );
+  const exampleCount = useMemo(
+    () => entries.filter((e) => e.isExample).length,
+    [entries],
+  );
 
   function showToast(msg: string) {
     setToast(msg);
@@ -72,10 +82,28 @@ export function PromptLibrary() {
     }
   }
 
+  async function toggleExample(entry: PromptEntry) {
+    try {
+      const updated = await api.toggleExample(entry.id, !entry.isExample);
+      setEntries((prev) =>
+        prev.map((e) => (e.id === entry.id ? updated : e)),
+      );
+      showToast(
+        updated.isExample
+          ? "⭐ 已设为范例；下次生成 R-C-T-O 时会被模型参考"
+          : "已取消范例标记",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
   return (
     <div className="prompt-library">
       <div className="prompt-toolbar">
-        <span className="prompt-count">共 {entries.length} 条</span>
+        <span className="prompt-count">
+          共 {entries.length} 条 · ⭐ {exampleCount}
+        </span>
         <div className="prompt-toolbar-actions">
           <a
             className="prompt-btn"
@@ -93,17 +121,39 @@ export function PromptLibrary() {
         </div>
       </div>
 
-      {error && <div className="logs-error">error: {error}</div>}
+      <div className="prompt-filters">
+        <button
+          className={`prompt-filter${filter === "all" ? " active" : ""}`}
+          onClick={() => setFilter("all")}
+        >
+          全部 ({entries.length})
+        </button>
+        <button
+          className={`prompt-filter${filter === "examples" ? " active" : ""}`}
+          onClick={() => setFilter("examples")}
+          title="只有标记为范例（⭐）的 R-C-T-O；host 会把这些注入到 system prompt 让模型参考"
+        >
+          ⭐ 范例 ({exampleCount})
+        </button>
+      </div>
 
-      {entries.length === 0 ? (
+      {error && <div className="logs-error">错误：{error}</div>}
+
+      {visible.length === 0 ? (
         <div className="empty">
-          还没提示词。对话中产生 R-C-T-O 后会自动收入这里。
+          {filter === "examples"
+            ? "还没有范例。点卡片上的 ⭐ 把好的 R-C-T-O 标记为范例。"
+            : "还没提示词。对话中产生 R-C-T-O 后会自动收入这里。"}
         </div>
       ) : (
         <div className="prompt-list">
-          {entries.map((e) => (
-            <div key={e.id} className="prompt-card">
+          {visible.map((e) => (
+            <div
+              key={e.id}
+              className={`prompt-card${e.isExample ? " is-example" : ""}`}
+            >
               <div className="prompt-title">
+                {e.isExample && <span className="prompt-star">⭐</span>}
                 {e.title || "(无标题)"}
                 {e.updatedAt > e.createdAt && (
                   <span className="prompt-dedupe" title="去重：原条目已更新">
@@ -128,9 +178,17 @@ export function PromptLibrary() {
                   📋 复制
                 </button>
                 <button
-                  className="prompt-btn"
-                  onClick={() => setSelected(e)}
+                  className={`prompt-btn star${e.isExample ? " active" : ""}`}
+                  onClick={() => toggleExample(e)}
+                  title={
+                    e.isExample
+                      ? "取消范例标记"
+                      : "标记为范例：host 会把这个 R-C-T-O 注入 system prompt 让模型参考（最多 3 条）"
+                  }
                 >
+                  {e.isExample ? "⭐ 已范例" : "☆ 设为范例"}
+                </button>
+                <button className="prompt-btn" onClick={() => setSelected(e)}>
                   👁 查看
                 </button>
                 <button className="prompt-btn danger" onClick={() => del(e.id)}>
@@ -143,7 +201,12 @@ export function PromptLibrary() {
       )}
 
       {selected && (
-        <PromptModal entry={selected} onClose={() => setSelected(null)} onCopy={copy} />
+        <PromptModal
+          entry={selected}
+          onClose={() => setSelected(null)}
+          onCopy={copy}
+          onToggleExample={() => toggleExample(selected)}
+        />
       )}
 
       {toast && <div className="prompt-toast">{toast}</div>}
@@ -151,25 +214,26 @@ export function PromptLibrary() {
   );
 }
 
-// ─── Modal ─────────────────────────────────────────────────────
-
 function PromptModal({
   entry,
   onClose,
   onCopy,
+  onToggleExample,
 }: {
   entry: PromptEntry;
   onClose: () => void;
   onCopy: (e: PromptEntry) => void;
+  onToggleExample: () => void;
 }) {
   return (
     <div className="prompt-modal-backdrop" onClick={onClose}>
       <div className="prompt-modal" onClick={(e) => e.stopPropagation()}>
         <div className="prompt-modal-head">
           <div className="prompt-modal-title">
+            {entry.isExample && <span className="prompt-star">⭐</span>}
             {entry.title || "(无标题)"}
           </div>
-          <button className="prompt-modal-close" onClick={onClose}>
+          <button className="prompt-modal-close" onClick={onClose} aria-label="关闭">
             ✕
           </button>
         </div>
@@ -185,9 +249,12 @@ function PromptModal({
         </div>
         <div className="prompt-modal-foot">
           <button
-            className="prompt-btn primary"
-            onClick={() => onCopy(entry)}
+            className={`prompt-btn star${entry.isExample ? " active" : ""}`}
+            onClick={onToggleExample}
           >
+            {entry.isExample ? "⭐ 取消范例" : "☆ 设为范例"}
+          </button>
+          <button className="prompt-btn primary" onClick={() => onCopy(entry)}>
             📋 复制全文
           </button>
         </div>
@@ -195,8 +262,6 @@ function PromptModal({
     </div>
   );
 }
-
-// ─── helpers ───────────────────────────────────────────────────
 
 function shortTs(ts: string): string {
   if (!ts) return "·";

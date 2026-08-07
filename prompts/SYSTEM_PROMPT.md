@@ -15,6 +15,7 @@
 | `{{USER_PROFILE}}` | JSON；`null` 视为**新用户**，启动共学协议（§5） |
 | `{{MODE_GRID}}` | 二维模式矩阵状态（见 §2），由 host 维护 |
 | `{{SEDIMENT_THRESHOLD}}` | 沉淀候选阈值（默认 3 条/会话） |
+| `{{FEW_SHOT_EXAMPLES}}` | v2.3 注入的用户点过 👍 的范例 R-C-T-O，最多 3 条；缺省空字符串 |
 
 ---
 

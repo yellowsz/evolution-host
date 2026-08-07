@@ -58,11 +58,20 @@ function readAll(): LibraryFile {
   if (!existsSync(LIBRARY_PATH)) return { entries: [] };
   try {
     const raw = JSON.parse(readFileSync(LIBRARY_PATH, "utf-8"));
+    let entries: PromptEntry[];
     if (Array.isArray(raw)) {
       // tolerate legacy / accidental bare-array formats
-      return { entries: raw as PromptEntry[] };
+      entries = raw as PromptEntry[];
+    } else {
+      entries = (raw as LibraryFile).entries ?? [];
     }
-    return raw as LibraryFile;
+    // v2.3 migration: backfill missing isExample
+    for (const e of entries) {
+      if (e && typeof e === "object" && e.isExample === undefined) {
+        e.isExample = false;
+      }
+    }
+    return { entries };
   } catch {
     return { entries: [] };
   }
@@ -85,6 +94,33 @@ export function listPrompts(): PromptEntry[] {
   );
 }
 
+/** v2.3: list only entries flagged as few-shot examples. */
+export function listExamples(): PromptEntry[] {
+  return listPrompts().filter((e) => e.isExample);
+}
+
+/**
+ * v2.3: top N examples, truncated per body to keep prompt size sane.
+ * Used by host.ts to inject into the system prompt.
+ */
+export function topExamples(n = 3, maxCharsPerBody = 800): PromptEntry[] {
+  return listExamples()
+    .sort((a, b) => {
+      // Prefer entries updated more recently (user has been editing them)
+      const aT = a.updatedAt || a.createdAt;
+      const bT = b.updatedAt || b.createdAt;
+      return bT.localeCompare(aT);
+    })
+    .slice(0, n)
+    .map((e) => ({
+      ...e,
+      body:
+        e.body.length > maxCharsPerBody
+          ? e.body.slice(0, maxCharsPerBody) + "\n…（截断）"
+          : e.body,
+    }));
+}
+
 export function getPrompt(id: string): PromptEntry | null {
   return readAll().entries.find((e) => e.id === id) ?? null;
 }
@@ -94,9 +130,16 @@ export function getPrompt(id: string): PromptEntry | null {
  * body already exists, refreshes metadata on the original entry and
  * returns it with `updatedAt` bumped. Returns the (new or refreshed)
  * entry.
+ *
+ * `isExample` is optional in input — defaults to false. Callers that
+ * want to mark as example must opt in explicitly (e.g. when user
+ * clicks ⭐ on a prompt card).
  */
 export function addPrompt(
-  input: Omit<PromptEntry, "id" | "createdAt" | "updatedAt" | "bodyHash">,
+  input: Omit<
+    PromptEntry,
+    "id" | "createdAt" | "updatedAt" | "bodyHash" | "isExample"
+  > & { isExample?: boolean },
 ): PromptEntry {
   const lib = readAll();
   const bodyHash = hash(input.body);
@@ -108,6 +151,8 @@ export function addPrompt(
     existing.scenario = input.scenario || existing.scenario;
     existing.conversationId =
       input.conversationId || existing.conversationId;
+    // v2.3: preserve isExample flag when re-saving; caller can override
+    if (input.isExample !== undefined) existing.isExample = input.isExample;
     existing.updatedAt = now;
     writeAll(lib);
     return existing;
@@ -118,6 +163,9 @@ export function addPrompt(
     id: randomUUID(),
     createdAt: now,
     updatedAt: now,
+    // v2.3: default new entries to NOT being examples. User must opt-in
+    // (via 👍 or PATCH /api/prompts/:id/example).
+    isExample: input.isExample ?? false,
   };
   lib.entries.push(entry);
   writeAll(lib);
@@ -138,6 +186,23 @@ export function clearPrompts(): number {
   const n = lib.entries.length;
   writeAll({ entries: [] });
   return n;
+}
+
+/**
+ * v2.3: set or clear the `isExample` flag on an entry. Returns the
+ * updated entry, or null if id not found.
+ */
+export function setExample(
+  id: string,
+  isExample: boolean,
+): PromptEntry | null {
+  const lib = readAll();
+  const entry = lib.entries.find((e) => e.id === id);
+  if (!entry) return null;
+  entry.isExample = isExample;
+  entry.updatedAt = new Date().toISOString();
+  writeAll(lib);
+  return entry;
 }
 
 /**

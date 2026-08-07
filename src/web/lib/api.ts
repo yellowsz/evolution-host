@@ -209,6 +209,14 @@ export const api = {
   // ── prompt library ───────────────────────────────────────────
   prompts: (signal?: AbortSignal) =>
     getJSON<{ entries: PromptEntry[] }>("/api/prompts", signal),
+  examples: (signal?: AbortSignal) =>
+    getJSON<{ entries: PromptEntry[] }>("/api/examples", signal),
+  toggleExample: (id: string, isExample: boolean) =>
+    requestJSON<PromptEntry>(
+      `/api/prompts/${encodeURIComponent(id)}/example`,
+      "PATCH",
+      { isExample },
+    ),
   deletePrompt: (id: string) =>
     requestJSON<{ ok: true }>(
       `/api/prompts/${encodeURIComponent(id)}`,

@@ -69,6 +69,8 @@ import {
   deletePrompt,
   clearPrompts,
   exportPromptsAsMarkdown,
+  setExample,
+  listExamples,
 } from "./prompt-library.js";
 import {
   loadProviderConfig,
@@ -608,6 +610,22 @@ export function createApp(opts: { state?: HostState } = {}) {
     const ok = deletePrompt(req.params.id);
     if (!ok) return res.status(404).json({ error: "未找到" });
     res.json({ ok: true });
+  });
+
+  // v2.3: mark/unmark a prompt as a few-shot example.
+  app.patch("/api/prompts/:id/example", (req: Request, res: Response) => {
+    const { isExample } = (req.body ?? {}) as { isExample?: unknown };
+    if (typeof isExample !== "boolean") {
+      return res.status(400).json({ error: "isExample (boolean) required" });
+    }
+    const updated = setExample(req.params.id, isExample);
+    if (!updated) return res.status(404).json({ error: "未找到" });
+    res.json(updated);
+  });
+
+  // v2.3: list only the few-shot examples (for UI + injection).
+  app.get("/api/examples", (_req, res) => {
+    res.json({ entries: listExamples() });
   });
 
   // ── /api/provider (runtime provider configuration) ───────────

@@ -102,6 +102,8 @@ export interface PromptVars {
   CURRENT_DATE: string;          // YYYY-MM-DD
   IMPATIENCE_COUNT: string;      // integer as string
   MODE: "normal" | "fast" | "teach";
+  /** v2.3: few-shot examples (top N approved R-C-T-O patterns) */
+  FEW_SHOT_EXAMPLES?: string;
 }
 
 export interface SedimentCandidate {
@@ -159,6 +161,10 @@ export interface Message {
  * saved to the prompt library. Created by `extractRCTO` and persisted
  * by `addPrompt`. Deduped by `bodyHash` — re-saving the same body
  * refreshes metadata on the original entry.
+ *
+ * v2.3: `isExample` flags the entry as a "few-shot example" — when set
+ * the host injects the example into the system prompt so the model can
+ * imitate its style. Defaults to false.
  */
 export interface PromptEntry {
   id: string;
@@ -170,4 +176,5 @@ export interface PromptEntry {
   conversationId: string;
   createdAt: string;
   updatedAt: string;
+  isExample: boolean;
 }

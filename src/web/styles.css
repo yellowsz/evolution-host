@@ -966,6 +966,40 @@ button.stop:hover {
 .prompt-meta .mode { padding:2px 6px; border-radius:10px; background:#2a2d33; color:#e8e8ea; }
 .prompt-meta .scenario { color:var(--muted,#aaa); font-style:italic; }
 .prompt-actions { display:flex; gap:6px; flex-wrap:wrap; }
+
+/* v2.3: example (few-shot) flag */
+.prompt-card.is-example {
+  border-left: 3px solid #f59e0b;
+  background: #fffbeb;
+}
+.prompt-star { margin-right: 4px; }
+.prompt-btn.star { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
+.prompt-btn.star.active {
+  background: #f59e0b;
+  color: white;
+  border-color: #b45309;
+}
+.prompt-filters {
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.prompt-filter {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  font-size: 11px;
+  cursor: pointer;
+  color: var(--fg-soft);
+}
+.prompt-filter.active {
+  background: var(--accent);
+  color: white;
+  border-color: var(--accent);
+}
 .prompt-btn { background:#262830; color:#e8e8ea; border:1px solid #3a3d44; border-radius:4px; padding:4px 8px; font-size:11px; cursor:pointer; text-decoration:none; display:inline-block; }
 .prompt-btn:hover { background:#34373f; }
 .prompt-btn.primary { background:#2a4a7a; border-color:#3a5a8a; }
