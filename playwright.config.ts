@@ -35,14 +35,15 @@ export default defineConfig({
   webServer: {
     command: "npm run web:build && npx tsx src/server.ts",
     port: 3940,
-    // webServer boot on a cold CI runner: install (cached) + vite build
-    // + tsx startup. 120s gives a comfortable margin over the worst
-    // observed cold-start (typically < 25s).
+    // Reuse an existing server when one is already on the port.
+    // - Local dev with `npm run web` running: Playwright skips boot.
+    // - CI: the e2e job starts the server manually + waits for
+    //   /api/state to respond before invoking playwright, so this
+    //   block is a fallback only.
+    // - Local dev with no server: Playwright starts one with the
+    //   command above.
+    reuseExistingServer: true,
     timeout: 120_000,
-    reuseExistingServer: !process.env.CI,
-    // Capture server output for debugging CI failures.
-    stdout: process.env.CI ? "pipe" : "ignore",
-    stderr: process.env.CI ? "pipe" : "ignore",
     env: {
       WEB_BOOT: "1",
       PORT: "3940",

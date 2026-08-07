@@ -50,6 +50,9 @@ jobs:
   # ── Job 2: E2E (Playwright, single Node 20) ───────────────
   # E2E is slower (~3 min) and more flaky than unit. Run after
   # unit tests pass to avoid burning minutes on broken builds.
+  #
+  # Explicit server start + wait-on so we can SEE boot failures in
+  # the GH Actions log (Playwright's webServer swallows them).
   e2e:
     name: e2e (playwright)
     runs-on: ubuntu-latest
@@ -57,6 +60,8 @@ jobs:
     timeout-minutes: 15
     env:
       CI: "1"
+      PORT: "3940"
+      WEB_BOOT: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -89,13 +94,43 @@ jobs:
       - name: Build frontend (needed for E2E server)
         run: npm run web:build
 
+      # ─── Start the server in the background ───
+      # We run the server manually (not via Playwright's webServer)
+      # so the GH Actions log captures stdout/stderr if it fails to
+      # boot. Playwright's webServer mode buffers output and silently
+      # fails after the timeout, which makes debugging impossible.
+      - name: Start evolution-host server (background)
+        run: |
+          npx tsx src/server.ts > server.log 2>&1 &
+          echo "server PID=$!"
+
+      - name: Wait for server to be ready
+        # wait-on polls /api/state every 500ms up to 60s. If the
+        # server isn't up by then, this step fails with the captured
+        # log surfaced — debug-friendly.
+        run: npx --yes wait-on -t 60000 http://127.0.0.1:3940/api/state
+
+      - name: Show server log (always; helps debug)
+        if: always()
+        run: cat server.log || true
+
       - name: E2E smoke tests
-        run: npm run e2e
+        # WEB_BOOT=0 so the server doesn't try to boot a second one
+        # inside Playwright's webServer.
+        run: WEB_BOOT=0 PORT=3940 npx playwright test
+
+      - name: Upload server log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-log
+          path: server.log
+          retention-days: 3
 
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report-${{ matrix.node }}
+          name: playwright-report
           path: playwright-report/
-          retention-days: 7
+          retention-days: 3
