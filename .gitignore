@@ -15,4 +15,6 @@ data/provider.json
 test-results/
 playwright-report/
 playwright/.cache/
+# Tauri build artifacts
+src-tauri/target/
 .DS_Store
