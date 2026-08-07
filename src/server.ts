@@ -92,6 +92,7 @@ import {
   persistAutoSediment,
 } from "./sediment-analyzer.js";
 import { globalSearch } from "./search.js";
+import { buildOpenApiSpec, SWAGGER_UI_HTML } from "./openapi-spec.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -802,6 +803,15 @@ export function createApp(opts: { state?: HostState } = {}) {
   // ── /api/rcto-templates (built-in R-C-T-O templates) ─────────
   app.get("/api/rcto-templates", (_req, res) => {
     res.json({ templates: listTemplates() });
+  });
+
+  // ── /api/openapi.json + /api/docs (v2.3 Swagger UI) ────────
+  app.get("/api/openapi.json", (_req, res) => {
+    res.json(buildOpenApiSpec());
+  });
+  app.get("/api/docs", (_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(SWAGGER_UI_HTML);
   });
 
   // ── /api/search (global search across conversations + prompts) ─
