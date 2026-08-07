@@ -787,11 +787,18 @@ export function createApp(opts: { state?: HostState } = {}) {
   });
 
   // ── /api/test/reset (E2E only) ───────────────────────────────
+  // Wipes all runtime data files AND resets in-memory state. Safe
+  // because there's no auth yet (single-user); meant for Playwright
+  // beforeEach hooks so each test starts from a clean slate.
+  //
+  // Keeps `data/provider.json` so the first-run key check stays
+  // satisfied — otherwise the v2.3.3 banner pops up + opens the
+  // Settings modal, intercepting every subsequent locator.click.
   app.post("/api/test/reset", async (_req, res) => {
     const { existsSync, rmSync, readdirSync } = await import("fs");
     if (existsSync("data")) {
       for (const f of readdirSync("data")) {
-        if (f === ".gitkeep") continue;
+        if (f === ".gitkeep" || f === "provider.json" || f === "providers") continue;
         try {
           rmSync(`data/${f}`, { recursive: true, force: true });
         } catch {

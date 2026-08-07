@@ -4,13 +4,39 @@
 // backend — no API key needed.
 
 import { test, expect } from "@playwright/test";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
+
+const PROVIDER_FILE = "data/provider.json";
 
 test.beforeEach(async ({ page }) => {
+  // Seed a real provider config BEFORE the first goto. Otherwise the
+  // v2.3.3 first-run banner pops up + opens the Settings modal,
+  // intercepting every subsequent locator.click in the page. Use
+  // deepseek (not mock — mock also triggers the "needs key" banner).
+  if (!existsSync("data")) mkdirSync("data", { recursive: true });
+  writeFileSync(
+    PROVIDER_FILE,
+    JSON.stringify({
+      provider: "deepseek",
+      apiKey: "sk-e2e-test-dummy",
+      model: "deepseek-chat",
+      updatedAt: new Date().toISOString(),
+    }),
+  );
   // Reset server state to guarantee a clean slate regardless of what
   // other tests (or unit tests) wrote to data/.
   await page.goto("/");
   await page.request.post("/api/test/reset");
   await page.goto("/");
+});
+
+test.afterAll(() => {
+  // Clean up the seeded provider file so unit tests don't see it.
+  try {
+    if (existsSync(PROVIDER_FILE)) rmSync(PROVIDER_FILE);
+  } catch {
+    /* noop */
+  }
 });
 
 test.describe("evolution-host UI smoke", () => {
@@ -46,7 +72,7 @@ test.describe("evolution-host UI smoke", () => {
 
   test("settings modal opens and closes", async ({ page }) => {
     await page.goto("/");
-    await page.locator(".settings-btn").click();
+    await page.locator(".settings-btn").first().click();
     // Modal visible
     await expect(page.locator(".settings-modal")).toBeVisible();
     // Title is 「⚙ 模型设置」
