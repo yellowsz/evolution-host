@@ -4,7 +4,7 @@
 // state (env > file > mock fallback).
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, rmSync } from "fs";
 import request from "supertest";
 import { createApp } from "../src/server.js";
 
