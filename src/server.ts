@@ -1,0 +1,520 @@
+// src/server.ts
+// Local single-user web server for evolution-host.
+//
+// Architecture:
+//   - One Node process. After `vite build` produces dist/, Express serves
+//     both the React bundle and the JSON API from port 3939.
+//   - One in-memory HostState per createApp() call. Persisted to
+//     data/profile.json on every turn by host.onUserMessage.
+//   - Per-state Promise chain serializes concurrent POSTs so history
+//     stays in deterministic order.
+//
+// Endpoints (all JSON unless noted):
+//   GET  /                            → static dist/
+//   GET  /api/history                 → state.history
+//   GET  /api/profile                 → toPromptProfile(state.profile)
+//   GET  /api/state                   → { apiMode, modeGrid, counts, ... }
+//   POST /api/message                 → { content, mode? } → { reply, mode_used, turn }
+//   POST /api/reset                   → reload profile, clear history
+//   POST /api/promote                 → { conclusion, category, scope } → { id }
+//   GET  /api/logs/interactions       → JSONL lines parsed
+//   GET  /api/logs/candidates         → JSONL lines parsed
+//   GET  /api/logs/optimization       → state.profile.optimization_log
+//   GET  /api/logs/diagnostics        → full per-turn signals
+
+import express, { type Request, type Response } from "express";
+import { existsSync, readFileSync } from "fs";
+import { createServer } from "http";
+import {
+  initState,
+  onUserMessage,
+  onUserMessageStream,
+  onUserResponseToCalibration,
+  BACKEND_MODE,
+  ACTIVE_MODEL,
+  type HostState,
+} from "./host.js";
+import {
+  sseHeaders,
+  writeTokenEvent,
+  writeDoneEvent,
+  writeErrorEvent,
+  endSse,
+} from "./stream.js";
+import {
+  listConversations,
+  getConversation,
+  createConversation,
+  renameConversation,
+  deleteConversation,
+  setActive,
+  loadConversation,
+  appendTurn,
+  activeConversationId,
+  getRegistry,
+  type ConversationMeta,
+} from "./conversations.js";
+import {
+  toPromptProfile,
+  loadProfile,
+  saveProfile,
+} from "./profile.js";
+import { readDiagnostics } from "./log-format.js";
+import { summarize, renderSummary } from "./learned.js";
+import { promoteCandidate } from "./promote.js";
+import type { ModeGrid, Profile } from "./types.js";
+
+const PORT = Number(process.env.PORT) || 3939;
+
+// ─── Mode-prefix helper ──────────────────────────────────────────
+// Mirrors the regex used by src/mock-model.ts. Single source of truth so
+// the React mode-bar injection matches what the mock-model parser expects.
+const MODE_PREFIX_RE = /^([AB][🟢🟡])\s/u;
+const ALL_MODES: ModeGrid[] = ["A🟢", "A🟡", "B🟢", "B🟡"];
+
+function applyModePrefix(
+  state: HostState,
+  content: string,
+  mode: ModeGrid | undefined,
+): { content: string } {
+  if (!mode) return { content };
+  const m = content.match(MODE_PREFIX_RE);
+  if (m && m[1] === mode) return { content };
+  return { content: `${mode} ${content}` };
+}
+
+// ─── JSONL reader ────────────────────────────────────────────────
+function readJsonl(path: string): unknown[] {
+  if (!existsSync(path)) return [];
+  try {
+    return readFileSync(path, "utf-8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  } catch {
+    return [];
+  }
+}
+
+// ─── App factory ─────────────────────────────────────────────────
+// State is created PER `createApp()` call so tests can hold isolated
+// copies in the same process; in production we boot once and listen.
+
+export function createApp(opts: { state?: HostState } = {}) {
+  const state = opts.state ?? initState();
+  const bootTime = Date.now();
+
+  // Per-state serialization. Two concurrent POST /api/message MUST NOT
+  // interleave on state.history; chain them.
+  let inflight: Promise<unknown> = Promise.resolve();
+  const withState = <T>(fn: () => Promise<T> | T): Promise<T> => {
+    const next = inflight.then(fn) as Promise<T>;
+    inflight = next.catch(() => {});
+    return next;
+  };
+
+  const app = express();
+  app.use(express.json({ limit: "256kb" }));
+  app.disable("x-powered-by");
+
+  // Static UI (only served if `npm run web` was used; web:dev serves via
+  // Vite at :5173).
+  if (existsSync("dist")) {
+    app.use(express.static("dist"));
+  }
+
+  // Initial conversation bootstrap. `listConversations()` runs the
+  // migration (reads existing JSONL logs into a "Default" conv) the
+  // first time it's called. After this, we mirror the active conv's
+  // history into memory.
+  {
+    const convs = listConversations();
+    let activeId = activeConversationId();
+    if (!activeId) {
+      activeId = createConversation().id;
+    }
+    state.history = loadConversation(activeId);
+    void convs;
+  }
+
+  // ── /api/conversations ────────────────────────────────────────
+  app.get("/api/conversations", (_req, res) => {
+    const reg = getRegistry();
+    res.json({ active_id: reg.active_id, conversations: reg.conversations });
+  });
+
+  app.post("/api/conversations", (req, res) => {
+    const { title } = (req.body ?? {}) as { title?: unknown };
+    const meta = createConversation(typeof title === "string" ? title : undefined);
+    state.history = loadConversation(meta.id);
+    res.json(meta);
+  });
+
+  app.patch("/api/conversations/:id", (req, res) => {
+    const { title } = (req.body ?? {}) as { title?: unknown };
+    if (typeof title !== "string") {
+      return res.status(400).json({ error: "title (string) required" });
+    }
+    try {
+      const meta = renameConversation(req.params.id, title);
+      res.json(meta);
+    } catch (e) {
+      return res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
+  app.delete("/api/conversations/:id", (req, res) => {
+    try {
+      const r = deleteConversation(req.params.id);
+      const newActive = activeConversationId();
+      state.history = newActive ? loadConversation(newActive) : [];
+      res.json({ ok: true, newActiveId: r.newActive });
+    } catch (e) {
+      return res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
+  app.post("/api/conversations/:id/activate", (req, res) => {
+    try {
+      const reg = setActive(req.params.id);
+      state.history = loadConversation(reg.active_id);
+      res.json({ ok: true, active_id: reg.active_id });
+    } catch (e) {
+      return res.status(404).json({ error: (e as Error).message });
+    }
+  });
+
+  // GET /api/conversations/:id/export.md — returns the conversation as
+  // markdown suitable for download / paste into another tool.
+  app.get("/api/conversations/:id/export.md", (req, res) => {
+    const meta = getConversation(req.params.id);
+    if (!meta) return res.status(404).json({ error: "not found" });
+    const msgs = loadConversation(req.params.id);
+    const lines: string[] = [
+      `# ${meta.title}`,
+      "",
+      `> conversation id: \`${meta.id}\`  ·  created ${meta.created_at}  ·  updated ${meta.updated_at}`,
+      "",
+    ];
+    for (const m of msgs) {
+      const who = m.role === "user" ? "## 你" : "## 助手";
+      lines.push(who, "", m.content, "", "---", "");
+    }
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${encodeURIComponent(meta.title)}.md"`,
+    );
+    res.send(lines.join("\n"));
+  });
+
+  // ── /api/state ───────────────────────────────────────────────
+  app.get("/api/state", (_req, res) => {
+    const p = state.profile;
+    const learned = summarize(p, readDiagnostics());
+    res.json({
+      apiMode: BACKEND_MODE,
+      model: ACTIVE_MODEL,
+      modeGrid: p.mode_grid,
+      interactionCount: p.interaction_count,
+      newUser: p.new_user,
+      calibrationPending: p.calibration_pending,
+      counts: p.behavior_stats,
+      pendingClarification: p.pending_clarification,
+      learned_preferences: learned,
+      backendKind: "node",
+      uptime: Date.now() - bootTime,
+    });
+  });
+
+  // ── /api/learned ────────────────────────────────────────────
+  // Standalone endpoint — same payload as /api/state.learned_preferences.
+  app.get("/api/learned", (_req, res) => {
+    const learned = summarize(state.profile, readDiagnostics());
+    res.json({ ...learned, summary: renderSummary(learned) });
+  });
+
+  // ── /api/profile (slim) ──────────────────────────────────────
+  app.get("/api/profile", (_req, res) => {
+    res.json(toPromptProfile(state.profile));
+  });
+
+  // PATCH /api/profile — partial update of editable fields.
+  // Allowed: style.{verbosity,tone,lang,examples},
+  //          learning.{preference,proactivity}
+  app.patch("/api/profile", (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const style = body.style as Partial<Profile["style"]> | undefined;
+    const learning = body.learning as
+      | Partial<Profile["learning"]>
+      | undefined;
+    if (
+      style &&
+      (style.verbosity !== undefined || style.tone !== undefined || style.lang !== undefined)
+    ) {
+      if (style.verbosity !== undefined) {
+        state.profile.style.verbosity = style.verbosity as Profile["style"]["verbosity"];
+      }
+      if (style.tone !== undefined) {
+        state.profile.style.tone = style.tone as Profile["style"]["tone"];
+      }
+      if (style.lang !== undefined) {
+        state.profile.style.lang = style.lang as Profile["style"]["lang"];
+      }
+    }
+    if (learning && (learning.preference !== undefined || learning.proactivity !== undefined)) {
+      if (learning.preference !== undefined) {
+        state.profile.learning.preference =
+          learning.preference as Profile["learning"]["preference"];
+      }
+      if (learning.proactivity !== undefined) {
+        state.profile.learning.proactivity =
+          learning.proactivity as Profile["learning"]["proactivity"];
+      }
+    }
+    saveProfile(state.profile);
+    res.json(toPromptProfile(state.profile));
+  });
+
+  // ── /api/history (for Chat rehydration on reload) ────────────
+  app.get("/api/history", (_req, res) => {
+    res.json(state.history);
+  });
+
+  // ── /api/message ─────────────────────────────────────────────
+  // Returns the assistant reply string plus per-turn metadata captured
+  // by reading the just-pushed history entry and counters.
+  app.post("/api/message", async (req: Request, res: Response) => {
+    try {
+      const { content, mode } = req.body as {
+        content?: unknown;
+        mode?: unknown;
+      };
+      if (typeof content !== "string" || content.length === 0) {
+        return res.status(400).json({ error: "content (string) required" });
+      }
+      if (mode !== undefined && !ALL_MODES.includes(mode as ModeGrid)) {
+        return res
+          .status(400)
+          .json({ error: `mode must be one of ${ALL_MODES.join("/")}` });
+      }
+      const { content: finalContent } = applyModePrefix(
+        state,
+        content,
+        mode as ModeGrid,
+      );
+      const prevOptLen = state.profile.optimization_log.length;
+
+      const reply = await withState(() => onUserMessage(state, finalContent));
+      // Persist the just-pushed (user, assistant) pair to the active conv
+      const lastPair = state.history.slice(-2);
+      if (lastPair.length === 2) {
+        appendTurn(
+          activeConversationId(),
+          lastPair[0].content,
+          lastPair[1].content,
+        );
+      }
+      const counts = state.profile.behavior_stats;
+      const lastOpt =
+        state.profile.optimization_log.length > prevOptLen
+          ? state.profile.optimization_log.at(-1)
+          : null;
+      return res.json({
+        reply,
+        mode_used: state.profile.mode_grid,
+        turn: {
+          hurry: counts.hurry_signals > 0,
+          engaged: counts.engaged_answers > 0,
+          accepted: counts.accepted > 0,
+          modified: counts.modified > 0,
+          scenario_detected: null,
+          impatience_count_after: state.profile.interaction_count,
+          optimization_event: lastOpt,
+        },
+      });
+    } catch (e) {
+      console.error("[POST /api/message]", e);
+      return res.status(500).json({ error: String((e as Error).message ?? e) });
+    }
+  });
+
+  // ── /api/stream (SSE) ────────────────────────────────────────
+  // Live providers only. Streams tokens as they arrive. Mock /api/message
+  // is still used for the mock backend (instant).
+  app.post("/api/stream", async (req: Request, res: Response) => {
+    if (BACKEND_MODE === "mock") {
+      return res
+        .status(400)
+        .json({ error: "/api/stream unavailable for mock backend; use /api/message" });
+    }
+    const { content, mode } = req.body as {
+      content?: unknown;
+      mode?: unknown;
+    };
+    if (typeof content !== "string" || content.length === 0) {
+      return res.status(400).json({ error: "content (string) required" });
+    }
+    if (mode !== undefined && !ALL_MODES.includes(mode as ModeGrid)) {
+      return res.status(400).json({
+        error: `mode must be one of ${ALL_MODES.join("/")}`,
+      });
+    }
+    const { content: finalContent } = applyModePrefix(
+      state,
+      content,
+      mode as ModeGrid,
+    );
+
+    // Per-stream AbortController — closed when the RESPONSE closes (client
+    // disconnected mid-stream). NB: `req.on("close")` fires too early in
+    // Node 18+ — it fires as soon as the request body is fully parsed,
+    // BEFORE the route handler even runs. We use `res.on("close")`
+    // which fires when the underlying TCP connection is dropped or the
+    // response stream ends.
+    const ac = new AbortController();
+    let clientDisconnected = false;
+    res.on("close", () => {
+      clientDisconnected = true;
+      ac.abort();
+    });
+
+    sseHeaders(res);
+    try {
+      const result = await withState(() =>
+        onUserMessageStream(
+          state,
+          finalContent,
+          (chunk) => {
+            writeTokenEvent(res, chunk);
+          },
+          ac.signal,
+        ),
+      );
+      // Persist the (user, assistant) pair to the active conv's JSONL
+      const lastPair = state.history.slice(-2);
+      if (lastPair.length === 2) {
+        appendTurn(
+          activeConversationId(),
+          lastPair[0].content,
+          lastPair[1].content,
+        );
+      }
+      writeDoneEvent(res, {
+        reply: result.reply,
+        turn: result.turn,
+        mode_used: result.mode_used,
+      });
+    } catch (e) {
+      // Only emit an error event if the client is still listening.
+      // `req.on("close")` already flipped clientDisconnected; we also
+      // re-check via `res.writableEnded` as a belt-and-suspenders.
+      if (!clientDisconnected && !res.writableEnded) {
+        const msg = (e as Error)?.message ?? String(e);
+        writeErrorEvent(res, msg);
+      }
+    } finally {
+      endSse(res);
+    }
+  });
+
+  // ── /api/reset ───────────────────────────────────────────────
+  app.post("/api/reset", async (_req, res) => {
+    await withState(async () => {
+      state.history = [];
+      state.profile = loadProfile();
+    });
+    res.json({ ok: true });
+  });
+
+  // ── /api/promote ─────────────────────────────────────────────
+  app.post("/api/promote", async (req: Request, res: Response) => {
+    const { conclusion, category, scope, raw } = req.body as {
+      conclusion?: unknown;
+      category?: unknown;
+      scope?: unknown;
+      raw?: unknown;
+    };
+    if (
+      typeof conclusion !== "string" ||
+      typeof category !== "string" ||
+      typeof scope !== "string"
+    ) {
+      return res.status(400).json({
+        error: "conclusion (string), category (string), scope (string) required",
+      });
+    }
+    const { id, total } = promoteCandidate({
+      conclusion,
+      category,
+      scope,
+      raw: typeof raw === "string" ? raw : undefined,
+    });
+    res.json({ id, total });
+  });
+
+  // ── /api/calibrate-done ──────────────────────────────────────
+  app.post("/api/calibrate-done", async (_req, res) => {
+    await withState(() => Promise.resolve(onUserResponseToCalibration(state)));
+    res.json({ ok: true });
+  });
+
+  // ── /api/feedback ───────────────────────────────────────────
+  // POST { kind: "positive" | "negative", msgIndex?: number }
+  // Increments counts.accepted / counts.modified. msgIndex is for
+  // future per-message granularity; for now we just bump the global
+  // counter (the bubble index is for UI optimistic feedback).
+  app.post("/api/feedback", (req: Request, res: Response) => {
+    const { kind, msgIndex } = (req.body ?? {}) as {
+      kind?: unknown;
+      msgIndex?: unknown;
+    };
+    if (kind !== "positive" && kind !== "negative") {
+      return res
+        .status(400)
+        .json({ error: "kind must be 'positive' or 'negative'" });
+    }
+    void msgIndex; // accepted but unused for now
+    state.profile.behavior_stats.accepted += kind === "positive" ? 1 : 0;
+    state.profile.behavior_stats.modified += kind === "negative" ? 1 : 0;
+    saveProfile(state.profile);
+    res.json({
+      ok: true,
+      counts: state.profile.behavior_stats,
+    });
+  });
+
+  // ── /api/logs/* ──────────────────────────────────────────────
+  app.get("/api/logs/interactions", (_req, res) => {
+    res.json(readJsonl("data/interaction_log.jsonl"));
+  });
+  app.get("/api/logs/candidates", (_req, res) => {
+    res.json(readJsonl("data/candidates.jsonl"));
+  });
+  app.get("/api/logs/optimization", (_req, res) => {
+    res.json(state.profile.optimization_log);
+  });
+  app.get("/api/logs/diagnostics", (_req, res) => {
+    res.json(readDiagnostics());
+  });
+
+  app.use("/api", (_req, res) => res.status(404).json({ error: "not found" }));
+
+  return app;
+}
+
+// ─── Production boot ──────────────────────────────────────────────
+// Skip when running under vitest; we want test isolation, not module
+// side-effects. Use `WEB_BOOT=0` to also suppress (for advanced uses).
+if (
+  process.env.NODE_ENV !== "test" &&
+  !process.env.VITEST_WORKER_ID &&
+  process.env.WEB_BOOT !== "0"
+) {
+  const app = createApp();
+  const port = Number(process.env.PORT) || 3939;
+  createServer(app).listen(port, () => {
+    console.log(`evolution-host · http://localhost:${port}`);
+    console.log(`  backend=${BACKEND_MODE}`);
+  });
+}
