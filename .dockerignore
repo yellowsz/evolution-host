@@ -1,0 +1,13 @@
+# .dockerignore — keep the build context small + avoid leaking secrets
+node_modules/
+dist/
+data/
+playwright-report/
+test-results/
+.git/
+.github/
+*.log
+.env
+.env.*
+data/provider.json
+tests/prompt-test-*

@@ -471,7 +471,19 @@ UI 变化：
 
 ## 十六、Changelog
 
-### v2.2.1 (current)
+### v2.3 (current)
+- 🔌 运行时 Provider 配置（4 个新端点 + 设置弹窗）
+- 💬 多轮追问「继续完善」提示 + 5 个快捷追问按钮
+- 📦 提示词库（自动 R-C-T-O 抽取 + 5 个端点 + 去重 + 导出）
+- 🧠 R-C-T-O 全面性 8 维（SYSTEM_PROMPT §2.6）+ 自检 13 项
+- 🌐 UI 全部中文化（tab / 状态 / KV / profile / 错误消息）
+- 🐛 修复 `createConversation` 同一毫秒撞 ID 的 bug
+- 🧪 测试 167 → **288 passed**
+
+### v2.3.1
+- 📌 模式锁定（每会话独立 pinned_mode）
+
+### v2.2.1
 - 📌 **模式锁定**：`profile.pinned_mode` 跨消息 + 跨刷新 + 跨会话保持；自优化避让；UI 加 `📌` 徽章 + 加粗边框
 
 ### v2.2
