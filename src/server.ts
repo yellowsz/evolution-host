@@ -390,9 +390,10 @@ export function createApp(opts: { state?: HostState } = {}) {
   // by reading the just-pushed history entry and counters.
   app.post("/api/message", async (req: Request, res: Response) => {
     try {
-      const { content, mode } = req.body as {
+      const { content, mode, images } = req.body as {
         content?: unknown;
         mode?: unknown;
+        images?: unknown;
       };
       if (typeof content !== "string" || content.length === 0) {
         return res.status(400).json({ error: "需要提供 content（字符串）" });
@@ -402,6 +403,13 @@ export function createApp(opts: { state?: HostState } = {}) {
           .status(400)
           .json({ error: `mode 必须是 ${ALL_MODES.join("/")} 之一` });
       }
+      // v2.3: validate images (array of data:image/...;base64,... strings)
+      const validImages = Array.isArray(images)
+        ? images.filter(
+            (s): s is string =>
+              typeof s === "string" && /^data:image\/[a-z]+;base64,/i.test(s),
+          )
+        : [];
       // v2.3: resolve effective mode (explicit > per-conv pin > none)
       // and persist the pin side-effect.
       const { mode: effectiveMode } = resolveEffectiveMode(mode as ModeGrid);
@@ -412,7 +420,13 @@ export function createApp(opts: { state?: HostState } = {}) {
       );
       const prevOptLen = state.profile.optimization_log.length;
 
-      const reply = await withState(() => onUserMessage(state, finalContent));
+      const reply = await withState(() =>
+        onUserMessage(
+          state,
+          finalContent,
+          validImages.map((d) => ({ dataUrl: d })),
+        ),
+      );
       // Persist the just-pushed (user, assistant) pair to the active conv
       const lastPair = state.history.slice(-2);
       if (lastPair.length === 2) {
@@ -460,9 +474,10 @@ export function createApp(opts: { state?: HostState } = {}) {
         .status(400)
         .json({ error: "当前 mock 后端不支持 /api/stream，请用 /api/message" });
     }
-    const { content, mode } = req.body as {
+    const { content, mode, images: streamImagesRaw } = req.body as {
       content?: unknown;
       mode?: unknown;
+      images?: unknown;
     };
     if (typeof content !== "string" || content.length === 0) {
       return res.status(400).json({ error: "需要提供 content（字符串）" });
@@ -472,6 +487,12 @@ export function createApp(opts: { state?: HostState } = {}) {
         error: `mode 必须是 ${ALL_MODES.join("/")} 之一`,
       });
     }
+    const streamImages = Array.isArray(streamImagesRaw)
+      ? (streamImagesRaw as unknown[]).filter(
+          (s): s is string =>
+            typeof s === "string" && /^data:image\/[a-z]+;base64,/i.test(s),
+        )
+      : [];
     // v2.3: same per-conv pin-on-send contract as /api/message.
     resolveEffectiveMode(mode as ModeGrid);
     const { content: finalContent } = applyModePrefix(
@@ -503,6 +524,7 @@ export function createApp(opts: { state?: HostState } = {}) {
             writeTokenEvent(res, chunk);
           },
           ac.signal,
+          streamImages.map((d: string) => ({ dataUrl: d })),
         ),
       );
       // Persist the (user, assistant) pair to the active conv's JSONL

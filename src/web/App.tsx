@@ -80,10 +80,15 @@ export function App() {
   }, []);
 
   const send = useCallback(
-    async (content: string, mode?: string) => {
+    async (content: string, mode?: string, images?: string[]) => {
       if (!content.trim() || pending) return;
       setPending(true);
-      const userMsg: ChatMessage = { role: "user", content, ts: Date.now() };
+      const userMsg: ChatMessage = {
+        role: "user",
+        content,
+        ts: Date.now(),
+        images: images && images.length > 0 ? images : undefined,
+      };
       setMessages((m) => [...m, userMsg]);
 
       const isLive = state?.apiMode === "deepseek" || state?.apiMode === "anthropic";
@@ -96,25 +101,30 @@ export function App() {
             ts: Date.now(),
           };
           setStreaming({ content: "", startedAt: startMsg.ts! });
-          const handle = api.streamSend(content, mode as ModeGrid | undefined, {
-            onToken: (cumulative) => {
-              setStreaming({ content: cumulative, startedAt: startMsg.ts! });
+          const handle = api.streamSend(
+            content,
+            mode as ModeGrid | undefined,
+            {
+              onToken: (cumulative) => {
+                setStreaming({ content: cumulative, startedAt: startMsg.ts! });
+              },
+              onDone: (payload) => {
+                setMessages((m) => [
+                  ...m,
+                  {
+                    role: "assistant",
+                    content: payload.reply,
+                    ts: Date.now(),
+                  },
+                ]);
+              },
             },
-            onDone: (payload) => {
-              setMessages((m) => [
-                ...m,
-                {
-                  role: "assistant",
-                  content: payload.reply,
-                  ts: Date.now(),
-                },
-              ]);
-            },
-          });
+            images,
+          );
           streamHandleRef.current = handle;
           await handle.promise;
         } else {
-          const r = await api.send(content, mode as any);
+          const r = await api.send(content, mode as any, images);
           const result = r as TurnResult;
           setMessages((m) => [
             ...m,
@@ -383,7 +393,7 @@ export function App() {
             streaming={!!streaming}
             hasRCTO={hasRCTO}
             defaultMode={state?.pinnedMode ?? null}
-            onSend={(text, mode) => send(text, mode)}
+            onSend={(text, mode, images) => send(text, mode, images)}
             onClearPin={handleUnpinMode}
             onStop={() => {
               streamHandleRef.current?.cancel();

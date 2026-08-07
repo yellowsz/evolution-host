@@ -154,6 +154,8 @@ export interface Message {
   ts?: number;
   /** Which conversation this message belongs to (optional — absent = active conv). */
   conversation_id?: string;
+  /** v2.3: base64 data URLs of attached images (user only). */
+  images?: string[];
 }
 
 /**

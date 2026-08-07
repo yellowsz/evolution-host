@@ -40,6 +40,8 @@ export type ChatMessage = {
   ts?: number;
   /** v2.3: when this is an assistant message that produced a diff, attach it. */
   rctoDiff?: RctoDiff | null;
+  /** v2.3: image attachments (base64 data URLs), user-only. */
+  images?: string[];
 };
 
 export type ConversationMeta = {
@@ -169,8 +171,8 @@ export const api = {
     getJSON<Profile>("/api/profile", signal),
   history: (signal?: AbortSignal) =>
     getJSON<ChatMessage[]>("/api/history", signal),
-  send: (content: string, mode?: ModeGrid) =>
-    postJSON<TurnResult>("/api/message", { content, mode }),
+  send: (content: string, mode?: ModeGrid, images?: string[]) =>
+    postJSON<TurnResult>("/api/message", { content, mode, images }),
   reset: () => postJSON<{ ok: true }>("/api/reset", {}),
   calibrateDone: () => postJSON<{ ok: true }>("/api/calibrate-done", {}),
   promote: (body: {
@@ -324,6 +326,7 @@ export const api = {
       onDone?: (payload: { reply: string; mode_used: ModeGrid }) => void;
       onError?: (msg: string) => void;
     },
+    images?: string[],
   ): { promise: Promise<void>; cancel: () => void } => {
     const ac = new AbortController();
     const headers: Record<string, string> = {
@@ -350,7 +353,7 @@ export const api = {
         const resp = await fetch("/api/stream", {
           method: "POST",
           headers,
-          body: JSON.stringify({ content, mode }),
+          body: JSON.stringify({ content, mode, images }),
           signal: ac.signal,
         });
         if (!resp.ok || !resp.body) {

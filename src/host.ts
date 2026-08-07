@@ -89,6 +89,12 @@ export interface StreamTurnResult {
   mode_used: ModeGrid;
   turn: TurnSignalsLite;
 }
+
+/** v2.3: optional image attachments (base64 data URLs). */
+export interface ImageAttachment {
+  /** base64 data URL, e.g. "data:image/png;base64,..." */
+  dataUrl: string;
+}
 // Lightweight version of TurnSignals for the `done` envelope (the full
 // diagnostics live in /api/logs/diagnostics; we don't ship them through
 // SSE every turn).
@@ -122,6 +128,7 @@ export function initState(): HostState {
 export async function onUserMessage(
   state: HostState,
   userInput: string,
+  images?: ImageAttachment[],
 ): Promise<string> {
   const { profile } = state;
 
@@ -158,6 +165,8 @@ export async function onUserMessage(
   let reply: string;
   if (backendMode === "deepseek") {
     const base = providerCfg.baseUrl || defaultBaseUrl("deepseek");
+    // v2.3: if images attached, format as OpenAI vision content blocks.
+    const userMessage = buildVisionMessage(userInput, images, "openai");
     const resp = await fetch(`${base}/chat/completions`, {
       method: "POST",
       headers: {
@@ -171,7 +180,7 @@ export async function onUserMessage(
         messages: [
           { role: "system", content: prompt },
           ...state.history,
-          { role: "user", content: userInput },
+          userMessage,
         ],
       }),
     });
@@ -187,19 +196,22 @@ export async function onUserMessage(
     reply = data.choices?.[0]?.message?.content ?? "";
   } else if (backendMode === "anthropic" && providerCfg.apiKey) {
     const client = getAnthropicClient(providerCfg.apiKey);
+    // v2.3: Anthropic takes system separately + content blocks array.
+    const userMessage = buildVisionMessage(userInput, images, "anthropic") as any;
     const resp = await client.messages.create({
       model: activeModel,
       max_tokens: 4096,
       system: prompt,
       messages: [
         ...state.history,
-        { role: "user", content: userInput },
+        userMessage,
       ],
     });
     reply =
       resp.content[0].type === "text" ? resp.content[0].text : "";
   } else {
-    reply = await callMock(prompt, userInput, vars, profile);
+    // mock: append image placeholder so the model "sees" attachments
+    reply = await callMock(prompt, mockImagePrefix(images) + userInput, vars, profile);
   }
 
   // ⑦ post-processing
@@ -322,6 +334,69 @@ function activeConvPinnedMode(): ModeGrid | null {
 }
 
 /**
+ * v2.3: build a vision-capable user message in the shape the target
+ * provider expects. For text-only, returns a plain `{ content: string }`.
+ * For images, returns content blocks with image_url (OpenAI-style) or
+ * image blocks (Anthropic-style). Anthropic takes system separately,
+ * but content blocks are fine in the user message itself.
+ */
+function buildVisionMessage(
+  text: string,
+  images: ImageAttachment[] | undefined,
+  flavor: "openai" | "anthropic",
+): {
+  role: "user";
+  content: string | Array<Record<string, unknown>>;
+} {
+  if (!images || images.length === 0) {
+    return { role: "user", content: text };
+  }
+  const blocks: Array<Record<string, unknown>> = [];
+  for (const img of images) {
+    if (flavor === "openai") {
+      blocks.push({
+        type: "image_url",
+        image_url: { url: img.dataUrl },
+      });
+    } else {
+      // Anthropic: extract base64 + media type
+      const m = /^data:([^;]+);base64,(.*)$/i.exec(img.dataUrl);
+      if (m) {
+        blocks.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: m[1],
+            data: m[2],
+          },
+        });
+      } else {
+        // Fallback: treat as text reference
+        blocks.push({ type: "text", text: `[图片: ${img.dataUrl.slice(0, 32)}…]` });
+      }
+    }
+  }
+  blocks.push({ type: "text", text });
+  // Cast: the Anthropic SDK expects specific block types but our generic
+  // shape satisfies the structural requirement at runtime.
+  return { role: "user", content: blocks } as unknown as {
+    role: "user";
+    content: string | Array<Record<string, unknown>>;
+  };
+}
+
+function mockImagePrefix(images: ImageAttachment[] | undefined): string {
+  if (!images || images.length === 0) return "";
+  return images
+    .map((img, i) => {
+      const m = /^data:image\/([^;]+);/i.exec(img.dataUrl);
+      const fmt = m ? m[1].toUpperCase() : "IMG";
+      return `[附件 ${i + 1}：${fmt} 图片]`;
+    })
+    .join(" ") + "\n";
+}
+
+/**
  * v2.3: build the FEW_SHOT_EXAMPLES block for the system prompt.
  * Returns a markdown string with up to 3 user-approved examples,
  * or an empty string if no examples exist. Each example is labelled
@@ -363,6 +438,7 @@ export async function onUserMessageStream(
   userInput: string,
   onToken: (chunk: string) => void,
   signal?: AbortSignal,
+  images?: ImageAttachment[],
 ): Promise<StreamTurnResult> {
   const { profile } = state;
   maybeTripCalibration(profile);
@@ -399,6 +475,7 @@ export async function onUserMessageStream(
       onToken(chunk);
     },
     signal,
+    images,
   );
 
   // ⑦ post-processing
@@ -533,6 +610,7 @@ async function streamFromBackend(
   userInput: string,
   onChunk: (s: string) => void,
   signal?: AbortSignal,
+  images?: ImageAttachment[],
 ): Promise<string> {
   const providerCfg = loadProviderConfig();
   const backendMode = providerCfg.provider;
@@ -542,7 +620,7 @@ async function streamFromBackend(
   if (backendMode === "mock") {
     const reply = await callMock(
       prompt,
-      userInput,
+      mockImagePrefix(images) + userInput,
       { USER_PROFILE: "", MODE_GRID: undefined } as any,
       _profile as any,
     );
@@ -553,6 +631,7 @@ async function streamFromBackend(
   // DeepSeek (OpenAI-compatible, stream:true)
   if (backendMode === "deepseek") {
     const base = providerCfg.baseUrl || defaultBaseUrl("deepseek");
+    const userMessage = buildVisionMessage(userInput, images, "openai");
     const resp = await fetch(`${base}/chat/completions`, {
       method: "POST",
       signal,
@@ -568,7 +647,7 @@ async function streamFromBackend(
         messages: [
           { role: "system", content: prompt },
           ...history,
-          { role: "user", content: userInput },
+          userMessage,
         ],
       }),
     });
@@ -589,7 +668,10 @@ async function streamFromBackend(
       model: activeModel,
       max_tokens: 4096,
       system: prompt,
-      messages: [...history, { role: "user", content: userInput }],
+      messages: [
+        ...history,
+        buildVisionMessage(userInput, images, "anthropic"),
+      ] as any,
     });
     if (signal) {
       const onAbort = () => {

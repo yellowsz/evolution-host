@@ -1,16 +1,16 @@
 // src/web/components/PromptPanel.tsx
-// Mode bar + textarea input + submit + Stop (during streaming) + status.
-//
-// v2.2: modes are STICKY. Once the user clicks A🟢 (or any mode), it
-// stays active for subsequent messages until they click another mode or
-// the clear ✕ button. The pinned mode also survives page reload because
-// the server persists profile.pinned_mode.
+// v2.3: image attachments. User can click 📎 to pick a PNG/JPG, or
+// paste an image from clipboard. Each image is read as a base64 data
+// URL and sent to the backend via /api/message's `images` field.
 
-import { useEffect } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MODES, api, type RctoTemplate } from "../lib/api";
 import type { ModeGrid } from "../../types";
 import { MODE_DESC } from "../lib/i18n";
+
+const MAX_IMAGES = 4;
+const MAX_BYTES = 5 * 1024 * 1024; // 5 MB per image
+const ACCEPT = "image/png,image/jpeg,image/gif,image/webp";
 
 export function PromptPanel({
   pending,
@@ -24,9 +24,8 @@ export function PromptPanel({
   pending: boolean;
   streaming: boolean;
   hasRCTO?: boolean;
-  /** Initial mode (e.g. pinned_mode of active conv from /api/state). */
   defaultMode?: ModeGrid | null;
-  onSend: (content: string, mode?: ModeGrid) => void;
+  onSend: (content: string, mode?: ModeGrid, images?: string[]) => void;
   onClearPin?: () => void;
   onStop?: () => void;
 }) {
@@ -34,29 +33,16 @@ export function PromptPanel({
     defaultMode ?? null,
   );
   const [text, setText] = useState("");
+  const [images, setImages] = useState<string[]>([]);
   const [templates, setTemplates] = useState<RctoTemplate[]>([]);
   const [templateOpen, setTemplateOpen] = useState<RctoTemplate | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const disabled = pending || streaming;
 
-  // Load built-in templates once on mount
   useEffect(() => {
-    const ctl = new AbortController();
-    api
-      .rctoTemplates(ctl.signal)
-      .then((r) => setTemplates(r.templates))
-      .catch(() => {
-        /* ignore */
-      });
-    return () => ctl.abort();
-  }, []);
-
-  // Sync local state with prop (e.g. after a /api/state refresh following
-  // self-optimize or a settings change).
-  useEffect(() => {
-    setActiveMode(defaultMode ?? null);
+    if (defaultMode !== undefined) setActiveMode(defaultMode);
   }, [defaultMode]);
 
-  // Esc cancels streaming
   useEffect(() => {
     if (!streaming) return;
     const onKey = (e: KeyboardEvent) => {
@@ -69,7 +55,6 @@ export function PromptPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [streaming, onStop]);
 
-  // Listen for fill-input events dispatched by App.tsx (quick-action chips)
   useEffect(() => {
     function onFill(e: Event) {
       const detail = (e as CustomEvent<string>).detail ?? "";
@@ -82,13 +67,67 @@ export function PromptPanel({
       window.removeEventListener("host:fill-input", onFill as EventListener);
   }, []);
 
+  useEffect(() => {
+    // paste-image handler: Ctrl+V anywhere with an image in clipboard
+    function onPaste(e: ClipboardEvent) {
+      if (disabled) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.kind === "file" && it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) handleFile(f);
+          e.preventDefault();
+          break;
+        }
+      }
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disabled]);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    api
+      .rctoTemplates(ctl.signal)
+      .then((r) => setTemplates(r.templates))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, []);
+
+  function handleFile(f: File) {
+    if (images.length >= MAX_IMAGES) {
+      alert(`最多 ${MAX_IMAGES} 张图片`);
+      return;
+    }
+    if (f.size > MAX_BYTES) {
+      alert(`图片超过 ${(MAX_BYTES / 1024 / 1024).toFixed(0)}MB 上限`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? "");
+      if (dataUrl.startsWith("data:image/")) {
+        setImages((prev) => [...prev, dataUrl]);
+      }
+    };
+    reader.readAsDataURL(f);
+  }
+
+  function onPickFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files) return;
+    for (let i = 0; i < files.length; i++) handleFile(files[i]);
+    e.target.value = ""; // allow re-selecting same file
+  }
+
   function submit() {
     const trimmed = text.trim();
-    if (!trimmed || disabled) return;
-    onSend(trimmed, activeMode ?? undefined);
-    // v2.3: do NOT reset activeMode here — the per-conv pin keeps the
-    // mode sticky for next message too.
+    if ((!trimmed && images.length === 0) || disabled) return;
+    onSend(trimmed, activeMode ?? undefined, images.length > 0 ? images : undefined);
     setText("");
+    setImages([]);
   }
 
   const placeholder = streaming
@@ -141,6 +180,25 @@ export function PromptPanel({
         )}
       </div>
 
+      {images.length > 0 && (
+        <div className="prompt-images">
+          {images.map((src, i) => (
+            <div key={i} className="prompt-image">
+              <img src={src} alt={`附件 ${i + 1}`} />
+              <button
+                className="prompt-image-remove"
+                onClick={() =>
+                  setImages((prev) => prev.filter((_, idx) => idx !== i))
+                }
+                title="移除"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="input-row">
         <textarea
           className="textarea"
@@ -156,6 +214,22 @@ export function PromptPanel({
             }
           }}
         />
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ACCEPT}
+          multiple
+          onChange={onPickFiles}
+          style={{ display: "none" }}
+        />
+        <button
+          className="attach-btn"
+          disabled={disabled}
+          onClick={() => fileRef.current?.click()}
+          title={`添加图片（最多 ${MAX_IMAGES} 张；可粘贴 / 点击 / 拖入）`}
+        >
+          📎
+        </button>
         {streaming ? (
           <button className="stop" onClick={() => onStop?.()} title="中断流式输出（Esc）">
             ■ 中断
@@ -163,7 +237,7 @@ export function PromptPanel({
         ) : (
           <button
             className="send"
-            disabled={disabled || !text.trim()}
+            disabled={disabled || (!text.trim() && images.length === 0)}
             onClick={submit}
           >
             发送
@@ -188,8 +262,6 @@ export function PromptPanel({
     </div>
   );
 }
-
-// ─── Template Picker Modal ──────────────────────────────────────
 
 function TemplatePickerModal({
   templates,

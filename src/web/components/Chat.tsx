@@ -119,7 +119,16 @@ function Bubble({
         )}
       </div>
       {msg.role === "user" ? (
-        <pre className="content">{msg.content}</pre>
+        <>
+          {msg.images && msg.images.length > 0 && (
+            <div className="bubble-images">
+              {msg.images.map((src, i) => (
+                <img key={i} src={src} alt={`附件 ${i + 1}`} />
+              ))}
+            </div>
+          )}
+          <pre className="content">{msg.content}</pre>
+        </>
       ) : (
         <div className="content md-content">
           <Markdown>{msg.content}</Markdown>
