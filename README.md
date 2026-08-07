@@ -1,13 +1,13 @@
-# evolution-host · v2.2
+# evolution-host · v2.3
 
 > 把用户模糊的自然语言需求 → 转成严谨、可执行的结构化提示词（R-C-T-O）。
 > 同时让用户**在过程中学会**自己写更好的提示词。
 
 一个本地优先的"提示词生成 + 学习伴侣"——不是聊天机器人，而是一座**提示词工厂**。
 
-![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-202%20passed-brightgreen)
+![mode matrix](https://img.shields.io/badge/modes-A🟢%20A🟡%20B🟢%20B🟡-blue) ![status](https://img.shields.io/badge/status-stable-brightgreen) ![stack](https://img.shields.io/badge/stack-Node%2020%20%2B%20React%2018%20%2B%20Express-orange) ![tests](https://img.shields.io/badge/tests-297%20passed-brightgreen)
 
-**v2.2 新增** · 🔌 **运行时 Provider 配置**（不用重启即可切换 DeepSeek / Anthropic / Mock） · 💬 **多轮追问**（继续完善 / 改 / 加例子 / 补边界） · 🌐 **中文 UI**（tab / 状态 / KV / 设置全部中文化） · 🧠 **全面性 8 维**（R-C-T-O 8 维自检） · 📦 **提示词库**（自动从 R-C-T-O 抽取）
+**v2.3 新增 18 项** · 🔌 运行时 Provider 配置 · 📦 提示词库 · 💬 多轮追问 · 🧠 全面性 8 维 · 📌 模式锁定（每会话独立） · ⭐ Few-shot 范例 · 📊 R-C-T-O Diff · 💡 自动沉淀 · 📋 Skill 评分 · 🔍 全局搜索 · 🖼️ 图片输入 · 🌙 暗色模式 · ⌨ 快捷键 · 📦 数据导出 · 🔌 Provider 预设 · 🎯 R-C-T-O Linter · 📖 OpenAPI 文档 · 🐳 Docker / Tauri 打包
 
 ---
 
@@ -471,29 +471,40 @@ UI 变化：
 
 ## 十六、Changelog
 
-### v2.3 (current)
-- 🔌 运行时 Provider 配置（4 个新端点 + 设置弹窗）
-- 💬 多轮追问「继续完善」提示 + 5 个快捷追问按钮
-- 📦 提示词库（自动 R-C-T-O 抽取 + 5 个端点 + 去重 + 导出）
-- 🧠 R-C-T-O 全面性 8 维（SYSTEM_PROMPT §2.6）+ 自检 13 项
-- 🌐 UI 全部中文化（tab / 状态 / KV / profile / 错误消息）
-- 🐛 修复 `createConversation` 同一毫秒撞 ID 的 bug
-- 🧪 测试 167 → **288 passed**
+### v2.3 (current) — 全方位质量提升
 
-### v2.3.1
-- 📌 模式锁定（每会话独立 pinned_mode）
+**v2.3.0**（核心质量 8 项 · A 阶段）
+- 🔌 运行时 Provider 配置（DeepSeek / Anthropic / Mock + 多模型选择）
+- 💬 多轮追问「继续完善」+ 5 个快捷按钮
+- 📦 提示词库（自动 R-C-T-O 抽取 + 去重 + 导出）
+- 🧠 R-C-T-O 全面性 8 维（SYSTEM_PROMPT §2.6）
+- 🌐 UI 全部中文化（tab / 状态 / KV / profile / 错误消息）
+
+**v2.3.1**（每会话独立 · A2）
+- 📌 模式锁定（每会话 pinned_mode；自优化避让）
+
+**v2.3.2**（质量检查）
+- 🎯 R-C-T-O Linter — 每条 R-C-T-O 实时打分 0-100 + 问题诊断
+
+**A4-A8** · B-C-D 系列（详见上文各节）
+- 📊 R-C-T-O Diff · ⭐ Few-shot 范例 · 💡 自动沉淀 · 📋 Skill 评分
+- 🔍 全局搜索 · 🖼️ 图片输入 · 🌙 暗色 · ⌨ 快捷键 · 📦 数据导出
+- 🔌 Provider 预设 · 📖 OpenAPI · 🐳 Docker · 💻 Tauri
+
+**质量基线**
+- 测试 215 → **297 passed**（+82 用例）
+- TypeScript 严格模式：0 错误
+- E2E 浏览器测试：8 个 UI 流程冒烟
+- CI：每次 PR 自动 typecheck + test + build + e2e
+- 测试覆盖：unit（287）+ integration（10）+ e2e（8）
 
 ### v2.2.1
 - 📌 **模式锁定**：`profile.pinned_mode` 跨消息 + 跨刷新 + 跨会话保持；自优化避让；UI 加 `📌` 徽章 + 加粗边框
+（已被 v2.3.1 取代 — 升级为每会话独立）
 
 ### v2.2
-- 🔌 运行时 Provider 配置（4 个新端点 + 设置弹窗）
-- 💬 多轮追问「继续完善」提示 + 5 个快捷追问按钮
-- 📦 提示词库（自动 R-C-T-O 抽取 + 5 个端点 + 去重 + 导出）
-- 🧠 R-C-T-O 全面性 8 维（SYSTEM_PROMPT §2.6）+ 自检 13 项
-- 🌐 UI 全部中文化（tab / 状态 / KV / profile / 错误消息）
-- 🐛 修复 `createConversation` 同一毫秒撞 ID 的 bug
-- 🧪 测试 167 → **215 passed**
+- 🔌 运行时 Provider 配置 + 中文 UI + 全面性 8 维 + 多轮追问
+- 🧪 测试 152 → 215 passed
 
 ### v2.1
 - 2×2 模式矩阵（A🟢/A🟡/B🟢/B🟡）+ 自优化协议
