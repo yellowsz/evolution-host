@@ -53,7 +53,6 @@ import {
   appendTurn,
   activeConversationId,
   getRegistry,
-  type ConversationMeta,
 } from "./conversations.js";
 import {
   toPromptProfile,
@@ -82,8 +81,6 @@ import {
   savePreset,
   deletePreset,
   activatePreset,
-  type ProviderId,
-  type ProviderPreset,
 } from "./provider-config.js";
 import { listTemplates } from "./rcto-templates.js";
 import { diffRcto, extractRctoBody, type RctoDiff } from "./rcto-diff.js";
@@ -96,8 +93,6 @@ import { buildOpenApiSpec, SWAGGER_UI_HTML } from "./openapi-spec.js";
 import { lintRcto, type LintResult } from "./rcto-lint.js";
 import type { ModeGrid, Profile } from "./types.js";
 
-const PORT = Number(process.env.PORT) || 3939;
-
 // ─── Mode-prefix helper ──────────────────────────────────────────
 // Mirrors the regex used by src/mock-model.ts. Single source of truth so
 // the React mode-bar injection matches what the mock-model parser expects.
@@ -105,7 +100,7 @@ const MODE_PREFIX_RE = /^([AB][🟢🟡])\s/u;
 const ALL_MODES: ModeGrid[] = ["A🟢", "A🟡", "B🟢", "B🟡"];
 
 function applyModePrefix(
-  state: HostState,
+  _state: HostState,
   content: string,
   mode: ModeGrid | undefined,
 ): { content: string } {

@@ -10,14 +10,12 @@ import {
 } from "./profile.js";
 import {
   matchKeywords,
-  loadExperience,
   saveExperience,
   detectImpatience,
 } from "./experience.js";
 import { renderPrompt } from "./renderer.js";
 import {
   parseSedimentCandidates,
-  isSedimentConfirmed,
   persistCandidates,
 } from "./parser.js";
 import {
@@ -287,7 +285,7 @@ export async function onUserMessage(
     saveExperience(profile.experience);
   }
   const scenarioDetected = detectScenario(userInput.toLowerCase());
-  appendEnrichedLog(state, {
+  appendEnrichedLog({
     user_input: userInput,
     mode_used: detectedMode,
     hurry,
@@ -461,7 +459,6 @@ export async function onUserMessageStream(
 
   const prompt = renderPrompt("prompts/SYSTEM_PROMPT.md", vars);
   const priorAssistant = lastAssistantMessage(state);
-  const detectedMode = detectModeFromReply(""); // placeholder; real mode computed after reply
 
   // ⑥ stream-collect the reply; same shape of turn-observation after.
   const collected: string[] = [];
@@ -560,7 +557,7 @@ export async function onUserMessageStream(
     saveExperience(profile.experience);
   }
   const scenarioDetected = detectScenario(userInput.toLowerCase());
-  appendEnrichedLog(state, {
+  appendEnrichedLog({
     user_input: userInput,
     mode_used: replyMode,
     hurry,

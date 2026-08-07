@@ -6,7 +6,6 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "fs";
 import request from "supertest";
 import { createApp } from "../src/server.js";
 
-const PROMPTFile = "data/prompts.json";
 const PROVIDER_FILE = "data/provider.json";
 
 function wipeData() {

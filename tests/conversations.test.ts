@@ -12,7 +12,6 @@ import {
 } from "fs";
 import {
   createConversation,
-  listConversations,
   getConversation,
   renameConversation,
   deleteConversation,
@@ -21,7 +20,6 @@ import {
   loadConversation,
   runMigration,
   listConversations as listC,
-  type ConversationMeta,
 } from "../src/conversations.js";
 
 function resetData() {

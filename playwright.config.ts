@@ -1,11 +1,12 @@
 // playwright.config.ts
-// E2E test config for the local web UI. We hit the dev server on
-// port 3939 (started by `npm run web:dev`) or use a built dist via
-// `npm run web`.
+// E2E test config. We spin up a fresh server on port 3940 (chosen to
+// avoid colliding with the main dev server on 3939). The server
+// command builds the dist then runs tsx src/server.ts.
 //
-// Strategy: run a single browser (chromium), start a fresh server
-// per worker (webServer.webServer), point tests at the dev URL.
-// Skip browser install if the binary is missing — CI can pre-install.
+// Strategy: single browser (chromium), fresh server per run via
+// webServer.webServer. CI caches the Playwright browser under
+// ~/.cache/ms-playwright to skip the 100MB download on subsequent
+// runs.
 
 import { defineConfig } from "@playwright/test";
 

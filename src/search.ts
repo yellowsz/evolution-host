@@ -1,7 +1,7 @@
 // src/search.ts
 // v2.3: global search across all conversations + prompt library.
 
-import { readFileSync, readdirSync, existsSync, statSync } from "fs";
+import { readFileSync, readdirSync, existsSync } from "fs";
 import type { PromptEntry } from "./types.js";
 
 const PROMPTS_PATH = "data/prompts.json";

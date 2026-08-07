@@ -3,7 +3,7 @@
 // and respect the 2x2 mode matrix.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { existsSync, unlinkSync, mkdirSync, writeFileSync } from "fs";
+import { existsSync, unlinkSync, mkdirSync } from "fs";
 import { initState, onUserMessage } from "../src/host.js";
 import { saveProfile, toPromptProfile, emptyProfile } from "../src/profile.js";
 import { detectImpatience } from "../src/experience.js";

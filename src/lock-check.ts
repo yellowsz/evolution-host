@@ -1,7 +1,7 @@
 // src/lock-check.ts
 // §4.5 锁定模块触碰检测. v2.1 is text-based; v2.2 should use AST.
 
-import type { LockCheckResult, LockedModule, Profile } from "./types.js";
+import type { LockCheckResult, Profile } from "./types.js";
 
 const ACTION_WORDS = /(修改|改动|加|删|更新|重构|替换|补|加个|加一项|加个字段|加一列)/;
 

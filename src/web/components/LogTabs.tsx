@@ -138,7 +138,7 @@ export function LogTabs({
           <LearnedView prefs={state.learned_preferences} />
         )}
         {activeTab === "prompts" && <PromptLibrary />}
-        {activeTab === "search" && <SearchView onOpen={(kind, id) => {
+        {activeTab === "search" && <SearchView onOpen={(kind, _id) => {
           if (kind === "message") {
             // switch to interactions tab — the message list shows ts but
             // not specific message; user can scroll. Future: deep-link.

@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   existsSync,
   mkdirSync,
-  rmSync,
+
   writeFileSync,
   readFileSync,
   unlinkSync,

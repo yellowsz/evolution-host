@@ -3,8 +3,7 @@
 //
 // Why a separate file? `src/profile.ts` is the persistence primitive — keep
 // it transport-agnostic and dependency-free. The richer turn-level
-// diagnostics belong here, where we already have imports for HostState and
-// scenario detection.
+// diagnostics belong here.
 //
 // Two JSONL outputs:
 //   - `data/interaction_log.jsonl` — one line per turn, includes both the
@@ -14,7 +13,6 @@
 //     diagnostics (mode_used, hurry, scenario_detected, optimization_event…).
 
 import { existsSync, appendFileSync, readFileSync } from "fs";
-import type { HostState } from "./host.js";
 import type {
   ModeGrid,
   OptimizationEntry,
@@ -55,7 +53,7 @@ export interface TurnSignals {
  *
  * The frontend reads them as ordered lists, so order is significant.
  */
-export function appendEnrichedLog(state: HostState, s: TurnSignals): void {
+export function appendEnrichedLog(s: TurnSignals): void {
   // Diagnostics first — count the index so we can correlate in /api/logs.
   const idx = lineCount(DIAGNOSTICS_PATH);
   const diagnosticsRow = {

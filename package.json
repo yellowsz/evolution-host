@@ -7,6 +7,8 @@
   "scripts": {
     "test": "vitest run --pool=forks --poolOptions.forks.singleFork=true",
     "test:watch": "vitest --pool=forks --poolOptions.forks.singleFork=true",
+    "lint": "tsc --noEmit",
+    "format": "prettier --write \"src/**/*.{ts,tsx,md}\" \"tests/**/*.ts\"",
     "demo": "tsx src/demo.ts",
     "tour": "tsx scripts/guided-tour.ts",
     "reset": "node scripts/reset-profile.cjs",
@@ -40,6 +42,7 @@
     "@types/supertest": "6.0.2",
     "@vitejs/plugin-react": "4.3.3",
     "concurrently": "9.0.1",
+    "prettier": "^3.9.6",
     "supertest": "7.0.0",
     "tsx": "^4.16.0",
     "typescript": "^5.4.0",

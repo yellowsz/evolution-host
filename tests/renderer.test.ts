@@ -4,7 +4,7 @@
 // time. We mock Date.now to verify.
 
 import { describe, it, expect, afterEach } from "vitest";
-import { writeFileSync, mkdtempSync, rmSync, existsSync } from "fs";
+import { writeFileSync, mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { renderPrompt } from "../src/renderer.js";

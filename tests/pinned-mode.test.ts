@@ -16,11 +16,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs";
 import request from "supertest";
 import { createApp } from "../src/server.js";
-import {
-  loadProfile,
-  saveProfile,
-  emptyProfile,
-} from "../src/profile.js";
+import { emptyProfile } from "../src/profile.js";
 import {
   createConversation,
   setConversationMode,

@@ -3,12 +3,10 @@
 // 4 modes: A🟢 A🟡 B🟢 B🟡
 
 // Force this file to be parsed as a module by esbuild (it's quirky about files with only an `export async function`)
-import { existsSync } from "fs";
 import {
   HURRY_REGEX,
   LEARN_REGEX,
   SCENARIO_PATTERNS,
-  detectScenario,
 } from "./keywords.js";
 
 interface ProfileLike {

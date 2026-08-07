@@ -50,7 +50,7 @@ export function observeAndOptimize(
   // the learned panel — but we don't silently change the mode.
   const announcement = pinnedMode
     ? null
-    : checkModeShift(profile, signal.mode);
+    : checkModeShift(profile);
   if (announcement) {
     const entry: OptimizationEntry = {
       ts: new Date().toISOString(),
@@ -87,7 +87,7 @@ export function observeAndOptimize(
 
 // ─── helpers ──────────────────────────────────────────────
 
-function checkModeShift(profile: Profile, currentMode: ModeGrid): string | null {
+function checkModeShift(profile: Profile): string | null {
   const s = profile.behavior_stats;
 
   // Only shift when there's enough evidence
