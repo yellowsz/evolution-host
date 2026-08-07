@@ -11,4 +11,8 @@ data/conversation-*.jsonl
 data/provider.json
 # Keep the directory itself
 !data/.gitkeep
+# Playwright artifacts (regenerated on every run)
+test-results/
+playwright-report/
+playwright/.cache/
 .DS_Store
