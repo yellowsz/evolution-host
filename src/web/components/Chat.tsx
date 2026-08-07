@@ -7,7 +7,7 @@
 // `onFeedback` to enable 👍/👎 on assistant bubbles (Phase C polish).
 
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage, RctoDiff } from "../lib/api";
+import type { ChatMessage, RctoDiff, LintResult } from "../lib/api";
 import { Markdown } from "./Markdown";
 
 export function Chat({
@@ -132,10 +132,63 @@ function Bubble({
       ) : (
         <div className="content md-content">
           <Markdown>{msg.content}</Markdown>
+          {msg.rctoLint && <RctoLintView lint={msg.rctoLint} />}
           {msg.rctoDiff && <RctoDiffView diff={msg.rctoDiff} />}
         </div>
       )}
     </div>
+  );
+}
+
+/** v2.3.2: R-C-T-O quality score + issue list. */
+function RctoLintView({ lint }: { lint: LintResult }) {
+  const [open, setOpen] = useState(true);
+  const tone =
+    lint.score >= 90 ? "ok" : lint.score >= 70 ? "warn" : "bad";
+  const toneLabel =
+    lint.score >= 90
+      ? "优秀"
+      : lint.score >= 70
+        ? "可用"
+        : lint.score >= 50
+          ? "需改进"
+          : "差";
+  return (
+    <details
+      className={`rcto-lint rcto-lint-${tone}`}
+      open={open}
+      onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
+    >
+      <summary>
+        🎯 R-C-T-O 质量：<b>{lint.score}</b> 分（{toneLabel}） · 8 维覆盖{" "}
+        <b>{lint.coverage}/8</b> · {lint.issues.length} 条建议
+      </summary>
+      <div className="rcto-lint-body">
+        {lint.issues.length === 0 ? (
+          <div className="rcto-lint-empty">
+            ✓ 没有发现问题。这条 R-C-T-O 可以放心使用。
+          </div>
+        ) : (
+          <ul>
+            {lint.issues.map((i, idx) => (
+              <li key={idx} className={`rcto-lint-issue rcto-lint-${i.severity}`}>
+                <span className={`rcto-lint-badge rcto-lint-badge-${i.severity}`}>
+                  {i.severity === "error"
+                    ? "错误"
+                    : i.severity === "warn"
+                      ? "警告"
+                      : "提示"}
+                </span>
+                <div>
+                  <div className="rcto-lint-msg">{i.message}</div>
+                  {i.hint && <div className="rcto-lint-hint">💡 {i.hint}</div>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
   );
 }
 

@@ -93,6 +93,7 @@ import {
 } from "./sediment-analyzer.js";
 import { globalSearch } from "./search.js";
 import { buildOpenApiSpec, SWAGGER_UI_HTML } from "./openapi-spec.js";
+import { lintRcto, type LintResult } from "./rcto-lint.js";
 import type { ModeGrid, Profile } from "./types.js";
 
 const PORT = Number(process.env.PORT) || 3939;
@@ -451,6 +452,12 @@ export function createApp(opts: { state?: HostState } = {}) {
       // v2.3: compute R-C-T-O diff vs the previous assistant message (if any).
       // Skip the just-pushed pair; look at the one before it.
       const rctoDiff = computeRctoDiff(reply, state.history);
+      // v2.3.2: lint the R-C-T-O (if present) for quality issues.
+      let rctoLint: LintResult | null = null;
+      const lintedBody = extractRctoBody(reply);
+      if (lintedBody) {
+        rctoLint = lintRcto(lintedBody);
+      }
       return res.json({
         reply,
         mode_used: state.profile.mode_grid,
@@ -464,6 +471,7 @@ export function createApp(opts: { state?: HostState } = {}) {
           optimization_event: lastOpt,
         },
         rctoDiff,
+        rctoLint,
       });
     } catch (e) {
       console.error("[POST /api/message]", e);

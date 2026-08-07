@@ -40,6 +40,8 @@ export type ChatMessage = {
   ts?: number;
   /** v2.3: when this is an assistant message that produced a diff, attach it. */
   rctoDiff?: RctoDiff | null;
+  /** v2.3.2: lint result of this R-C-T-O message. */
+  rctoLint?: LintResult | null;
   /** v2.3: image attachments (base64 data URLs), user-only. */
   images?: string[];
 };
@@ -92,6 +94,19 @@ export interface RctoDiff {
   summary: { added: number; removed: number };
 }
 
+export interface LintIssue {
+  severity: "error" | "warn" | "info";
+  message: string;
+  hint?: string;
+  dimension?: number;
+}
+
+export interface LintResult {
+  score: number;
+  coverage: number;
+  issues: LintIssue[];
+}
+
 export type TurnResult = {
   reply: string;
   mode_used: ModeGrid;
@@ -106,6 +121,8 @@ export type TurnResult = {
   };
   /** v2.3: diff vs previous assistant R-C-T-O; null when no prior R-C-T-O. */
   rctoDiff?: RctoDiff | null;
+  /** v2.3.2: lint result for the current R-C-T-O; null when not an R-C-T-O reply. */
+  rctoLint?: LintResult | null;
 };
 
 export type TurnSignals = {

@@ -166,6 +166,7 @@ export function App() {
               content: result.reply,
               ts: Date.now(),
               rctoDiff: result.rctoDiff ?? null,
+              rctoLint: result.rctoLint ?? null,
             },
           ]);
         }

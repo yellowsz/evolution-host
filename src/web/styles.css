@@ -1035,6 +1035,58 @@ button.stop:hover {
 .rcto-diff-removed { background: #fee2e2; color: #991b1b; text-decoration: line-through; }
 .rcto-diff-text { flex: 1 1 auto; }
 
+/* ── v2.3.2: R-C-T-O linter ───────────────────────────────── */
+.rcto-lint {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  font-size: 12px;
+}
+.rcto-lint summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+  font-size: 13px;
+}
+.rcto-lint summary b { font-variant-numeric: tabular-nums; }
+.rcto-lint-ok { border-left: 3px solid #16a34a; }
+.rcto-lint-warn { border-left: 3px solid #f59e0b; }
+.rcto-lint-bad { border-left: 3px solid #dc2626; }
+.rcto-lint-body { margin-top: 6px; }
+.rcto-lint-body ul { margin: 0; padding: 0; list-style: none; }
+.rcto-lint-issue {
+  display: flex;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.rcto-lint-issue:last-child { border-bottom: 0; }
+.rcto-lint-badge {
+  flex: 0 0 auto;
+  width: 36px;
+  text-align: center;
+  font-size: 10px;
+  padding: 2px 0;
+  border-radius: 4px;
+  font-weight: 600;
+}
+.rcto-lint-badge-error { background: #fee2e2; color: #991b1b; }
+.rcto-lint-badge-warn { background: #fef3c7; color: #92400e; }
+.rcto-lint-badge-info { background: #dbeafe; color: #1e40af; }
+.rcto-lint-msg { font-size: 12px; color: var(--fg); }
+.rcto-lint-hint {
+  font-size: 11px;
+  color: var(--fg-soft);
+  margin-top: 2px;
+}
+.rcto-lint-empty {
+  padding: 6px 8px;
+  color: #16a34a;
+  font-size: 12px;
+}
+
 /* v2.3: example (few-shot) flag */
 .prompt-card.is-example {
   border-left: 3px solid #f59e0b;
