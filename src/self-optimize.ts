@@ -43,7 +43,13 @@ export function observeAndOptimize(
 
   // ─── check for mode-change signals ───
   const oldModeBeforeShift = profile.mode_grid;
-  const announcement = checkModeShift(profile, signal.mode);
+  // v2.2: if user has explicitly pinned a mode, skip auto-switching.
+  // User intent > heuristic. We still bump the counters so the user can
+  // see "you've said 赶时间 5 times since pinning A🟢" in the learned
+  // panel — but we don't silently change the mode.
+  const announcement = profile.pinned_mode
+    ? null
+    : checkModeShift(profile, signal.mode);
   if (announcement) {
     const entry: OptimizationEntry = {
       ts: new Date().toISOString(),

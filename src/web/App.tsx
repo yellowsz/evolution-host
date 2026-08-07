@@ -256,8 +256,9 @@ export function App() {
           >
             {state?.apiMode ?? "·"} · {state?.model ?? ""}
           </span>
-          <span className="badge" data-mode={state?.modeGrid ?? "A🟢"}>
-            {state?.modeGrid ?? "A🟢"}
+          <span className="badge" data-mode={state?.activeMode ?? state?.modeGrid ?? "A🟢"}>
+            {state?.pinnedMode && "📌 "}
+            {state?.activeMode ?? state?.modeGrid ?? "A🟢"}
           </span>
           <span className="count" title="累计对话轮数">
             轮 {state?.interactionCount ?? 0}
@@ -295,9 +296,16 @@ export function App() {
 
       {state && (
         <div className="status-bar">
-          <span className="status-mode" data-mode={state.modeGrid}>
-            当前：<b>{state.modeGrid}</b>
-            <span className="status-mode-desc"> · {MODE_DESC[state.modeGrid]}</span>
+          <span className="status-mode" data-mode={state.activeMode ?? state.modeGrid}>
+            当前：<b>{state.activeMode ?? state.modeGrid}</b>
+            <span className="status-mode-desc">
+              {" "}· {MODE_DESC[state.activeMode ?? state.modeGrid]}
+            </span>
+            {state.pinnedMode && (
+              <span className="status-pinned" title="已手动锁定模式；自优化不会自动切换">
+                {" "}📌 已锁定
+              </span>
+            )}
           </span>
           <span className="status-counts">
             本会话已对话 {messages.filter((m) => m.role === "user").length} 轮
@@ -347,6 +355,7 @@ export function App() {
             pending={pending}
             streaming={!!streaming}
             hasRCTO={hasRCTO}
+            defaultMode={state?.pinnedMode ?? null}
             onSend={(text, mode) => send(text, mode)}
             onStop={() => {
               streamHandleRef.current?.cancel();

@@ -34,20 +34,26 @@ export function emptyProfile(userIdHash = "local"): Profile {
       quiz_correct: 0,
     },
     optimization_log: [],
+    pinned_mode: null,
     pending_clarification: null,
   };
 }
 
-/** v1 → v2 最小迁移（参见 MEMORY_SCHEMA.md §5.1） */
+/** v1 → v2 最小迁移（参见 MEMORY_SCHEMA.md §5.1）
+ *
+ * Always applies the "ensure new fields exist" pass, even for v2
+ * profiles loaded from older v2.1 dumps that don't have v2.2 fields
+ * like `pinned_mode`. The early `return p as Profile` was a latent
+ * bug — pinned-mode test caught it.
+ */
 export function migrateV1ToV2(p: any): Profile {
   if (p == null) return emptyProfile(); // null / undefined → safe default
-  if (p.schema_version === 2) return p as Profile;
-  p.schema_version = 2;
+  p.schema_version = 2; // always promote; v1 → v2, and v2.x → v2.y
   p.experience = p.experience ?? [];
   p.project_lessons = p.project_lessons ?? [];
   p.locked_modules = p.locked_modules ?? [];
   p.calibration_pending = p.calibration_pending ?? false;
-  // v3 migration: ensure new fields exist
+  // v3 fields
   p.new_user = p.new_user ?? true;
   p.mode_grid = p.mode_grid ?? "A🟢";
   p.behavior_stats = p.behavior_stats ?? {
@@ -58,6 +64,8 @@ export function migrateV1ToV2(p: any): Profile {
     quiz_correct: 0,
   };
   p.optimization_log = p.optimization_log ?? [];
+  // v2.2 fields
+  p.pinned_mode = p.pinned_mode ?? null;
   p.pending_clarification = p.pending_clarification ?? null;
   return p as Profile;
 }

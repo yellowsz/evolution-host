@@ -56,6 +56,10 @@ export type ApiState = {
   apiMode: Provider;
   model: string;
   modeGrid: ModeGrid;
+  /** v2.2: active mode in use = pinned_mode ?? mode_grid */
+  activeMode?: ModeGrid;
+  /** v2.2: user's explicit mode lock; null = no lock, follow mode_grid */
+  pinnedMode?: ModeGrid | null;
   interactionCount: number;
   newUser: boolean;
   calibrationPending: boolean;

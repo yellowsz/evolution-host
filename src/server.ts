@@ -231,6 +231,10 @@ export function createApp(opts: { state?: HostState } = {}) {
       apiMode: getBackendMode(),
       model: getActiveModel(),
       modeGrid: p.mode_grid,
+      // v2.2: the active mode in use = pinned (user explicit) else
+      // profile default. Frontend renders the active badge from this.
+      activeMode: p.pinned_mode ?? p.mode_grid,
+      pinnedMode: p.pinned_mode,
       interactionCount: p.interaction_count,
       newUser: p.new_user,
       calibrationPending: p.calibration_pending,
@@ -314,6 +318,16 @@ export function createApp(opts: { state?: HostState } = {}) {
           .status(400)
           .json({ error: `mode 必须是 ${ALL_MODES.join("/")} 之一` });
       }
+      // v2.2: when user explicitly sends a mode, PIN it. The pinned
+      // mode survives reload and suppresses self-optimize auto-switching
+      // (see src/self-optimize.ts).
+      if (mode !== undefined) {
+        const m = mode as ModeGrid;
+        if (state.profile.pinned_mode !== m) {
+          state.profile.pinned_mode = m;
+          saveProfile(state.profile);
+        }
+      }
       const { content: finalContent } = applyModePrefix(
         state,
         content,
@@ -375,6 +389,14 @@ export function createApp(opts: { state?: HostState } = {}) {
       return res.status(400).json({
         error: `mode 必须是 ${ALL_MODES.join("/")} 之一`,
       });
+    }
+    // v2.2: same pin-on-send contract as /api/message.
+    if (mode !== undefined) {
+      const m = mode as ModeGrid;
+      if (state.profile.pinned_mode !== m) {
+        state.profile.pinned_mode = m;
+        saveProfile(state.profile);
+      }
     }
     const { content: finalContent } = applyModePrefix(
       state,

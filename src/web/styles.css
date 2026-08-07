@@ -128,6 +128,25 @@ button.settings-btn:hover { background: #e0e7ff; border-color: #818cf8; }
 .status-mode-desc { color: var(--fg-soft); margin-left: 4px; }
 .status-counts { font-variant-numeric: tabular-nums; }
 
+/* v2.2: pinned-mode indicator (user has explicitly locked the mode) */
+.status-pinned {
+  margin-left: 6px;
+  padding: 1px 6px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 8px;
+  font-size: 10px;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.mode-btn.pinned {
+  /* Slightly more prominent than .active to signal "locked, will persist" */
+  box-shadow: 0 0 0 2px var(--accent), 0 2px 4px rgba(0,0,0,0.1);
+  font-weight: 700;
+}
+.mode-preview-desc { color: var(--fg-soft); font-size: 11px; }
+
 /* ─── Continue-improvement hint ─── */
 .rcto-hint {
   display: flex;
