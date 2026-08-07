@@ -272,6 +272,15 @@ export const api = {
       msgIndex,
     }),
 
+  // ── first-run key check (v2.3.3) ────────────────────────────
+  requiresProviderKey: (signal?: AbortSignal) =>
+    getJSON<{
+      needsKey: boolean;
+      provider: ProviderId;
+      model: string;
+      hasKey: boolean;
+    }>("/api/requires-provider-key", signal),
+
   // ── provider (runtime config) ────────────────────────────────
   provider: (signal?: AbortSignal) =>
     getJSON<ProviderInfoView>("/api/provider", signal),

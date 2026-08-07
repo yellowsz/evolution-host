@@ -63,7 +63,28 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme());
+  const [needsKey, setNeedsKey] = useState(false);
   const streamHandleRef = useRef<{ cancel: () => void } | null>(null);
+
+  // v2.3.3: on boot, check whether the user has a real provider key.
+  // If not (first-run or fresh clone), show a blocking overlay that
+  // nudges them to the settings modal. The check runs in parallel with
+  // history + state hydration so the overlay appears quickly.
+  useEffect(() => {
+    const ctl = new AbortController();
+    api
+      .requiresProviderKey(ctl.signal)
+      .then((r) => {
+        if (r.needsKey) {
+          setNeedsKey(true);
+          setSettingsOpen(true);
+        }
+      })
+      .catch(() => {
+        /* server not up yet; user can manually open settings */
+      });
+    return () => ctl.abort();
+  }, []);
 
   useEffect(() => {
     applyTheme(theme);
@@ -340,6 +361,13 @@ export function App() {
     const fresh = await api.state();
     setState(fresh);
     setBumpLogs((b) => b + 1);
+    // Re-check key requirement — once a real key is set, hide the overlay.
+    try {
+      const r = await api.requiresProviderKey();
+      if (!r.needsKey) setNeedsKey(false);
+    } catch {
+      /* ignore */
+    }
   }, []);
 
   // Quick-fill text into the input. PromptPanel reads `pendingText` via
@@ -429,6 +457,19 @@ export function App() {
           <span className="status-counts">
             本会话已对话 {messages.filter((m) => m.role === "user").length} 轮
           </span>
+        </div>
+      )}
+
+      {needsKey && (
+        <div className="needs-key-banner">
+          🔑 检测到还没配置 Provider Key。新用户请先
+          <button
+            className="needs-key-btn"
+            onClick={() => setSettingsOpen(true)}
+          >
+            打开模型设置 →
+          </button>
+          输入 DeepSeek 或 Anthropic API Key 即可开始对话（mock 模式仅用于本地调试）。
         </div>
       )}
 

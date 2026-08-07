@@ -76,6 +76,7 @@ import {
   applyPatch,
   testActiveProvider,
   publicView,
+  getActiveProviderInfo,
   AVAILABLE_MODELS,
   listPresets,
   savePreset,
@@ -806,6 +807,29 @@ export function createApp(opts: { state?: HostState } = {}) {
   // ── /api/rcto-templates (built-in R-C-T-O templates) ─────────
   app.get("/api/rcto-templates", (_req, res) => {
     res.json({ templates: listTemplates() });
+  });
+
+  // ── /api/requires-provider-key (v2.3.3) ─────────────────────
+  // First-run check: new users MUST add a provider key before they can
+  // chat. The default mode stays "mock" so the server can boot, but
+  // the UI shows a blocking overlay until the user enters a real key.
+  app.get("/api/requires-provider-key", (_req, res) => {
+    let info;
+    try {
+      info = getActiveProviderInfo();
+    } catch {
+      info = { mode: "mock" as const, model: "(mock)", hasKey: false, baseUrl: "" };
+    }
+    // `hasKey` from getActiveProviderInfo is true for mock too (mock
+    // needs no key). For this endpoint, we want "has a real LLM key".
+    const isMock = info.mode === "mock";
+    const hasRealKey = !isMock && info.hasKey;
+    res.json({
+      needsKey: isMock || !hasRealKey,
+      provider: info.mode,
+      model: info.model,
+      hasKey: hasRealKey,
+    });
   });
 
   // ── /api/openapi.json + /api/docs (v2.3 Swagger UI) ────────

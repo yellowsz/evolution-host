@@ -1035,6 +1035,32 @@ button.stop:hover {
 .rcto-diff-removed { background: #fee2e2; color: #991b1b; text-decoration: line-through; }
 .rcto-diff-text { flex: 1 1 auto; }
 
+/* ── v2.3.3: first-run needs-key banner ───────────────────── */
+.needs-key-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  background: linear-gradient(90deg, #fef3c7, #fde68a);
+  border-bottom: 2px solid #f59e0b;
+  color: #78350f;
+  font-size: 13px;
+  text-align: center;
+}
+.needs-key-btn {
+  padding: 4px 12px;
+  background: #f59e0b;
+  color: white;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+}
+.needs-key-btn:hover { background: #d97706; }
+
 /* ── v2.3.2: R-C-T-O linter ───────────────────────────────── */
 .rcto-lint {
   margin-top: 10px;
