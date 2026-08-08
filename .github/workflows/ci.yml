@@ -85,11 +85,11 @@ jobs:
         run: npm ci
 
       - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+        run: node_modules/.bin/playwright install --with-deps chromium
 
       - name: Install Playwright deps only (when cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: node_modules/.bin/playwright install-deps chromium
 
       - name: Build frontend (needed for E2E server)
         run: npm run web:build
@@ -106,9 +106,9 @@ jobs:
         run: |
           set -e
           echo "Starting evolution-host server..."
-          # nohup + & + disown so the server survives shell job
-          # control quirks in different shells.
-          nohup npx tsx src/server.ts > server.log 2>&1 &
+          # Use node_modules/.bin/tsx directly to avoid `npx tsx`
+          # interactive install prompt (would hang in non-TTY CI).
+          nohup node_modules/.bin/tsx src/server.ts > server.log 2>&1 &
           SERVER_PID=$!
           disown
           echo "server PID=$SERVER_PID"
@@ -122,11 +122,7 @@ jobs:
           fi
 
           echo "Server ready, running E2E..."
-          # Disable WEB_BOOT in the env so the server's auto-boot
-          # branch doesn't run a second time when tsx is invoked
-          # by playwright's webServer. (It's set on the server start
-          # line above only.)
-          WEB_BOOT=0 npx playwright test
+          WEB_BOOT=0 node_modules/.bin/playwright test
           TEST_EXIT=$?
           kill $SERVER_PID 2>/dev/null || true
           exit $TEST_EXIT
