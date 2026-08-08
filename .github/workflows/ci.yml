@@ -100,22 +100,32 @@ jobs:
       # same step. wait-on polls /api/state up to 60s before
       # launching playwright. The server log is dumped on any failure.
       - name: Start server + run E2E
+        env:
+          WEB_BOOT: "1"
+          PORT: "3940"
         run: |
           set -e
           echo "Starting evolution-host server..."
-          npx tsx src/server.ts > server.log 2>&1 &
+          # nohup + & + disown so the server survives shell job
+          # control quirks in different shells.
+          nohup npx tsx src/server.ts > server.log 2>&1 &
           SERVER_PID=$!
+          disown
           echo "server PID=$SERVER_PID"
 
-          echo "Waiting for /api/state..."
+          # wait-on polls /api/state up to 60s
           if ! npx --yes wait-on -t 60000 http://127.0.0.1:3940/api/state; then
-            echo "--- server.log (last 50 lines) ---"
-            tail -n 50 server.log || true
-            kill $SERVER_PID 2>/dev/null || true
+            echo "::error::Server failed to start within 60s"
+            echo "--- server.log ---"
+            cat server.log || echo "(no log)"
             exit 1
           fi
 
-          echo "Server is ready, running E2E..."
+          echo "Server ready, running E2E..."
+          # Disable WEB_BOOT in the env so the server's auto-boot
+          # branch doesn't run a second time when tsx is invoked
+          # by playwright's webServer. (It's set on the server start
+          # line above only.)
           WEB_BOOT=0 npx playwright test
           TEST_EXIT=$?
           kill $SERVER_PID 2>/dev/null || true
