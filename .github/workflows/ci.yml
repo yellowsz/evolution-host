@@ -94,30 +94,32 @@ jobs:
       - name: Build frontend (needed for E2E server)
         run: npm run web:build
 
-      # ─── Start the server in the background ───
-      # We run the server manually (not via Playwright's webServer)
-      # so the GH Actions log captures stdout/stderr if it fails to
-      # boot. Playwright's webServer mode buffers output and silently
-      # fails after the timeout, which makes debugging impossible.
-      - name: Start evolution-host server (background)
+      # ─── Server + E2E in a single step ───
+      # Background processes spawned with `&` get killed when the GH
+      # Actions step ends, so we MUST run server + tests inside the
+      # same step. wait-on polls /api/state up to 60s before
+      # launching playwright. The server log is dumped on any failure.
+      - name: Start server + run E2E
         run: |
+          set -e
+          echo "Starting evolution-host server..."
           npx tsx src/server.ts > server.log 2>&1 &
-          echo "server PID=$!"
+          SERVER_PID=$!
+          echo "server PID=$SERVER_PID"
 
-      - name: Wait for server to be ready
-        # wait-on polls /api/state every 500ms up to 60s. If the
-        # server isn't up by then, this step fails with the captured
-        # log surfaced — debug-friendly.
-        run: npx --yes wait-on -t 60000 http://127.0.0.1:3940/api/state
+          echo "Waiting for /api/state..."
+          if ! npx --yes wait-on -t 60000 http://127.0.0.1:3940/api/state; then
+            echo "--- server.log (last 50 lines) ---"
+            tail -n 50 server.log || true
+            kill $SERVER_PID 2>/dev/null || true
+            exit 1
+          fi
 
-      - name: Show server log (always; helps debug)
-        if: always()
-        run: cat server.log || true
-
-      - name: E2E smoke tests
-        # WEB_BOOT=0 so the server doesn't try to boot a second one
-        # inside Playwright's webServer.
-        run: WEB_BOOT=0 PORT=3940 npx playwright test
+          echo "Server is ready, running E2E..."
+          WEB_BOOT=0 npx playwright test
+          TEST_EXIT=$?
+          kill $SERVER_PID 2>/dev/null || true
+          exit $TEST_EXIT
 
       - name: Upload server log on failure
         if: failure()
