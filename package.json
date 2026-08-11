@@ -18,8 +18,10 @@
     "e2e": "playwright test",
     "clean:test": "node -e \"const{rmSync,readdirSync,existsSync}=require('fs');if(!existsSync('data'))process.exit(0);for(const f of readdirSync('data'))if(f.startsWith('prompt-test-'))rmSync('data/'+f,{recursive:true,force:true});\"",
     "web:build": "vite build",
-    "web": "vite build && tsx --env-file=.env src/server.ts",
-    "web:dev": "concurrently -k -n vite,api \"vite\" \"tsx --env-file=.env watch src/server.ts\""
+    "web": "vite build && tsx src/server.ts",
+    "web:dev": "concurrently -k -n vite,api \"vite\" \"tsx watch --env-file=.env src/server.ts\"",
+    "dev": "concurrently -k -n vite,api \"vite\" \"tsx watch --env-file=.env src/server.ts\"",
+    "server:watch": "tsx watch --env-file=.env src/server.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.32.0",

@@ -23,7 +23,7 @@
 //   GET  /api/logs/diagnostics        → full per-turn signals
 
 import express, { type Request, type Response } from "express";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync, unlinkSync, appendFileSync } from "fs";
 import { createServer } from "http";
 import {
   initState,
@@ -32,7 +32,10 @@ import {
   onUserResponseToCalibration,
   getBackendMode,
   getActiveModel,
+  onChatMessage,
+  onChatMessageStream,
   type HostState,
+  type ChatState,
 } from "./host.js";
 import {
   sseHeaders,
@@ -92,7 +95,7 @@ import {
 import { globalSearch } from "./search.js";
 import { buildOpenApiSpec, SWAGGER_UI_HTML } from "./openapi-spec.js";
 import { lintRcto, type LintResult } from "./rcto-lint.js";
-import type { ModeGrid, Profile } from "./types.js";
+import type { ModeGrid, Profile, Message } from "./types.js";
 
 // ─── Mode-prefix helper ──────────────────────────────────────────
 // Mirrors the regex used by src/mock-model.ts. Single source of truth so
@@ -674,6 +677,54 @@ export function createApp(opts: { state?: HostState } = {}) {
     res.json(readDiagnostics());
   });
 
+  // v2.4: per-kind log clearer. Lets the UI add a "🧹 清空" button to
+  // each tab without losing the user's profile / learning data.
+  //   kind = "interactions" → wipe interaction_log.jsonl + turn_diagnostics.jsonl
+  //   kind = "candidates"   → wipe candidates.jsonl
+  //   kind = "optimization" → wipe state.profile.optimization_log + persist
+  //   kind = "all"          → all of the above
+  app.post("/api/logs/clear", async (req: Request, res: Response) => {
+    const { kind } = (req.body ?? {}) as { kind?: unknown };
+    const VALID = new Set(["interactions", "candidates", "optimization", "all"]);
+    if (typeof kind !== "string" || !VALID.has(kind)) {
+      return res.status(400).json({
+        error: "kind 必须是 interactions / candidates / optimization / all 之一",
+      });
+    }
+    const targets: string[] = [];
+    try {
+      if (kind === "interactions" || kind === "all") {
+        for (const f of [
+          "data/interaction_log.jsonl",
+          "data/turn_diagnostics.jsonl",
+        ]) {
+          if (existsSync(f)) {
+            writeFileSync(f, "");
+            targets.push(f);
+          }
+        }
+      }
+      if (kind === "candidates" || kind === "all") {
+        const f = "data/candidates.jsonl";
+        if (existsSync(f)) {
+          writeFileSync(f, "");
+          targets.push(f);
+        }
+      }
+      if (kind === "optimization" || kind === "all") {
+        state.profile.optimization_log = [];
+        saveProfile(state.profile);
+        targets.push("profile.optimization_log");
+      }
+      return res.json({ ok: true, targets });
+    } catch (e) {
+      console.error("[POST /api/logs/clear]", e);
+      return res
+        .status(500)
+        .json({ error: String((e as Error).message ?? e) });
+    }
+  });
+
   // ── /api/prompts (prompt library) ────────────────────────────────
   app.get("/api/prompts", (_req, res) => {
     res.json({ entries: listPrompts() });
@@ -904,9 +955,181 @@ export function createApp(opts: { state?: HostState } = {}) {
     res.send(JSON.stringify(out, null, 2));
   });
 
+  // ── /api/chat/* (v2.4: free chat, isolated from prompt framework) ──
+  // Independent history file. Same provider key. No mode pins, no
+  // R-C-T-O, no self-optimization, no profile injection.
+
+  app.get("/api/chat/history", (_req, res) => {
+    res.json(loadChatHistory());
+  });
+
+  app.post("/api/chat/reset", async (_req, res) => {
+    clearChatHistory();
+    res.json({ ok: true });
+  });
+
+  app.post("/api/chat/message", async (req: Request, res: Response) => {
+    try {
+      const { content, images } = req.body as {
+        content?: unknown;
+        images?: unknown;
+      };
+      if (typeof content !== "string" || content.length === 0) {
+        return res.status(400).json({ error: "需要提供 content（字符串）" });
+      }
+      const validImages = Array.isArray(images)
+        ? images.filter(
+            (s): s is string =>
+              typeof s === "string" && /^data:image\/[a-z]+;base64,/i.test(s),
+          )
+        : [];
+      const chatState: ChatState = {
+        history: loadChatHistory().map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+      };
+      const reply = await withState(() =>
+        onChatMessage(chatState, content, validImages.map((d) => ({ dataUrl: d }))),
+      );
+      // Persist AFTER successful reply; the state.history now contains
+      // the (user, assistant) pair from this turn.
+      const lastPair = chatState.history.slice(-2);
+      if (lastPair.length === 2) {
+        appendChatTurn(lastPair[0].content, lastPair[1].content, validImages);
+      }
+      return res.json({ reply });
+    } catch (e) {
+      console.error("[POST /api/chat/message]", e);
+      return res.status(500).json({ error: String((e as Error).message ?? e) });
+    }
+  });
+
+  app.post("/api/chat/stream", async (req: Request, res: Response) => {
+    if (getBackendMode() === "mock") {
+      return res
+        .status(400)
+        .json({ error: "当前 mock 后端不支持 /api/chat/stream，请用 /api/chat/message" });
+    }
+    const { content, images: streamImagesRaw } = req.body as {
+      content?: unknown;
+      images?: unknown;
+    };
+    if (typeof content !== "string" || content.length === 0) {
+      return res.status(400).json({ error: "需要提供 content（字符串）" });
+    }
+    const streamImages = Array.isArray(streamImagesRaw)
+      ? (streamImagesRaw as unknown[]).filter(
+          (s): s is string =>
+            typeof s === "string" && /^data:image\/[a-z]+;base64,/i.test(s),
+        )
+      : [];
+
+    const ac = new AbortController();
+    let clientDisconnected = false;
+    res.on("close", () => {
+      clientDisconnected = true;
+      ac.abort();
+    });
+
+    sseHeaders(res);
+    try {
+      const chatState: ChatState = {
+        history: loadChatHistory().map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+      };
+      const result = await withState(() =>
+        onChatMessageStream(
+          chatState,
+          content,
+          (chunk) => writeTokenEvent(res, chunk),
+          ac.signal,
+          streamImages.map((d) => ({ dataUrl: d })),
+        ),
+      );
+      const lastPair = chatState.history.slice(-2);
+      if (lastPair.length === 2) {
+        appendChatTurn(lastPair[0].content, lastPair[1].content, streamImages);
+      }
+      writeDoneEvent(res, {
+        reply: result.reply,
+        turn: {
+          hurry: false,
+          engaged: false,
+          accepted: false,
+          modified: false,
+          scenario_detected: null,
+          impatience_count_after: 0,
+          optimization_event: null,
+        },
+        mode_used: "A🟢",
+      });
+    } catch (e) {
+      if (!clientDisconnected && !res.writableEnded) {
+        const msg = (e as Error)?.message ?? String(e);
+        writeErrorEvent(res, msg);
+      }
+    } finally {
+      endSse(res);
+    }
+  });
+
   app.use("/api", (_req, res) => res.status(404).json({ error: "未找到" }));
 
   return app;
+}
+
+// ─── Free-chat persistence (independent of prompt framework) ──────
+// v2.4: chat-mode messages live in their own JSONL so they never
+// pollute the prompt-mode conversation history. Same provider key
+// (data/provider.json) is used by both modes.
+const CHAT_HISTORY_FILE = "data/chat_history.jsonl";
+
+function loadChatHistory(): Message[] {
+  if (!existsSync(CHAT_HISTORY_FILE)) return [];
+  try {
+    return readFileSync(CHAT_HISTORY_FILE, "utf-8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Message);
+  } catch {
+    return [];
+  }
+}
+
+function appendChatTurn(
+  userMsg: string,
+  asstMsg: string,
+  images?: string[],
+): void {
+  try {
+    const u = JSON.stringify({
+      role: "user",
+      content: userMsg,
+      ts: Date.now(),
+      images: images && images.length > 0 ? images : undefined,
+    });
+    const a = JSON.stringify({
+      role: "assistant",
+      content: asstMsg,
+      ts: Date.now(),
+    });
+    appendFileSync(CHAT_HISTORY_FILE, u + "\n" + a + "\n");
+  } catch {
+    /* best-effort */
+  }
+}
+
+function clearChatHistory(): void {
+  if (existsSync(CHAT_HISTORY_FILE)) {
+    try {
+      unlinkSync(CHAT_HISTORY_FILE);
+    } catch {
+      /* noop */
+    }
+  }
 }
 
 /**

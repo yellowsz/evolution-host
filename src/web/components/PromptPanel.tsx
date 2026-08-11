@@ -3,7 +3,7 @@
 // paste an image from clipboard. Each image is read as a base64 data
 // URL and sent to the backend via /api/message's `images` field.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MODES, api, type RctoTemplate } from "../lib/api";
 import type { ModeGrid } from "../../types";
 import { MODE_DESC } from "../lib/i18n";
@@ -16,7 +16,8 @@ export function PromptPanel({
   pending,
   streaming,
   hasRCTO,
-  defaultMode,
+  activeMode,
+  onModeChange,
   onSend,
   onClearPin,
   onStop,
@@ -24,14 +25,13 @@ export function PromptPanel({
   pending: boolean;
   streaming: boolean;
   hasRCTO?: boolean;
-  defaultMode?: ModeGrid | null;
+  /** v2.4: lifted to App so the selection survives mode-switch unmounts. */
+  activeMode?: ModeGrid | null;
+  onModeChange?: (mode: ModeGrid | null) => void;
   onSend: (content: string, mode?: ModeGrid, images?: string[]) => void;
   onClearPin?: () => void;
   onStop?: () => void;
 }) {
-  const [activeMode, setActiveMode] = useState<ModeGrid | null>(
-    defaultMode ?? null,
-  );
   const [text, setText] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [templates, setTemplates] = useState<RctoTemplate[]>([]);
@@ -39,9 +39,18 @@ export function PromptPanel({
   const fileRef = useRef<HTMLInputElement>(null);
   const disabled = pending || streaming;
 
-  useEffect(() => {
-    if (defaultMode !== undefined) setActiveMode(defaultMode);
-  }, [defaultMode]);
+  const setActiveMode = useCallback(
+    (next: ModeGrid | null) => onModeChange?.(next),
+    [onModeChange],
+  );
+  const toggleMode = useCallback(
+    (m: ModeGrid) => setActiveMode(activeMode === m ? null : m),
+    [activeMode, setActiveMode],
+  );
+  const clearMode = useCallback(() => {
+    setActiveMode(null);
+    onClearPin?.();
+  }, [setActiveMode, onClearPin]);
 
   useEffect(() => {
     if (!streaming) return;
@@ -145,7 +154,7 @@ export function PromptPanel({
             key={m}
             className={`mode-btn${activeMode === m ? " active pinned" : ""}`}
             disabled={disabled}
-            onClick={() => setActiveMode((cur) => (cur === m ? null : m))}
+            onClick={() => toggleMode(m)}
             title={MODE_DESC[m]}
           >
             {m}
@@ -160,10 +169,7 @@ export function PromptPanel({
         <button
           className="mode-btn mode-clear"
           disabled={disabled || !activeMode}
-          onClick={() => {
-            setActiveMode(null);
-            onClearPin?.();
-          }}
+          onClick={clearMode}
           title="解除本会话的模式锁定；自优化会接管并按信号切档"
         >
           ✕

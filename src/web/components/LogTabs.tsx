@@ -60,6 +60,35 @@ export function LogTabs({
     return () => ctl.abort();
   }, [activeTab, bumpKey]);
 
+  // v2.4: clear handler for log tabs. Confirms before wiping; on
+  // success the 2s poll below will refresh the empty state. We also
+  // optimistically clear local state so the UI updates immediately.
+  const handleClear = async (
+    kind: "interactions" | "candidates" | "optimization",
+  ) => {
+    const labels: Record<typeof kind, string> = {
+      interactions: "互动记录",
+      candidates: "沉淀候选",
+      optimization: "自优化事件",
+    };
+    if (
+      !confirm(
+        `确认清空「${labels[kind]}」？\n\n此操作只清空日志文件；学习数据 / 行为统计 / 提示词库 / 当前会话 均不受影响。`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await api.clearLogs(kind);
+      if (kind === "interactions") setInteractions([]);
+      else if (kind === "candidates") setCandidates([]);
+      else setOptimizations([]);
+      setError(null);
+    } catch (e) {
+      setError(`清空失败：${(e as Error).message}`);
+    }
+  };
+
   // Single polling interval. Only the active tab is fetched at each tick.
   useEffect(() => {
     let cancelled = false;
@@ -128,11 +157,22 @@ export function LogTabs({
           </>
         )}
         {activeTab === "interactions" && (
-          <InteractionsView rows={interactions} />
+          <InteractionsView
+            rows={interactions}
+            onClear={() => handleClear("interactions")}
+          />
         )}
-        {activeTab === "candidates" && <CandidatesView rows={candidates} />}
+        {activeTab === "candidates" && (
+          <CandidatesView
+            rows={candidates}
+            onClear={() => handleClear("candidates")}
+          />
+        )}
         {activeTab === "optimization" && (
-          <OptimizationView rows={optimizations} />
+          <OptimizationView
+            rows={optimizations}
+            onClear={() => handleClear("optimization")}
+          />
         )}
         {activeTab === "learned" && state && state.learned_preferences && (
           <LearnedView prefs={state.learned_preferences} />
@@ -211,89 +251,140 @@ function KV({ k: key, v }: { k: string; v: string }) {
   );
 }
 
-function InteractionsView({ rows }: { rows: TurnSignals[] }) {
-  if (rows.length === 0)
-    return <div className="empty">还没有交互记录。发一条消息开始吧。</div>;
-  const recent = [...rows].reverse();
+function InteractionsView({ rows, onClear }: { rows: TurnSignals[]; onClear: () => void }) {
   return (
-    <div className="rows">
-      {recent.map((r) => (
-        <div key={r.idx} className="row">
-          <div className="row-head">
-            <span className="ts">{shortTs(r.ts)}</span>
-            <span className="mode" data-mode={r.mode_used}>
-              {r.mode_used}
-            </span>
-            {r.scenario_detected && (
-              <span className="tag">#{r.scenario_detected}</span>
-            )}
-            {r.optimization_event && (
-              <span className="tag opt">⚙ {STATUS_TAGS["optimization"]}</span>
-            )}
-            {r.hurry && <span className="tag warn">{STATUS_TAGS["hurry"]}</span>}
-            {r.modified && (
-              <span className="tag warn">{STATUS_TAGS["modified"]}</span>
-            )}
-            {r.locked && (
-              <span className="tag warn">{STATUS_TAGS["locked"]}</span>
-            )}
-            {r.accepted && (
-              <span className="tag ok">{STATUS_TAGS["accepted"]}</span>
-            )}
-            {r.engaged && (
-              <span className="tag ok">{STATUS_TAGS["engaged"]}</span>
-            )}
-          </div>
-          <pre className="row-body">{r.user_input}</pre>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function CandidatesView({ rows }: { rows: unknown[] }) {
-  if (rows.length === 0)
-    return <div className="empty">还没有沉淀候选。</div>;
-  const recent = [...rows].reverse();
-  return (
-    <div className="rows">
-      {recent.map((r, i) => {
-        const c = r as { ts?: string; conclusion?: string; category?: string; scope?: string };
-        return (
-          <div key={i} className="row">
-            <div className="row-head">
-              <span className="ts">{shortTs(c.ts ?? "")}</span>
-              <span className="tag">#{c.category}</span>
+    <div className="rows-wrap">
+      <div className="rows-toolbar">
+        <span className="rows-toolbar-count">
+          {rows.length > 0 ? `共 ${rows.length} 条` : "暂无记录"}
+        </span>
+        {rows.length > 0 && (
+          <button
+            className="rows-clear-btn"
+            onClick={onClear}
+            title="清空 data/interaction_log.jsonl 与 turn_diagnostics.jsonl（学习数据 / 行为统计 / 提示词库不受影响）"
+          >
+            🧹 清空互动记录
+          </button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <div className="empty">还没有交互记录。发一条消息开始吧。</div>
+      ) : (
+        <div className="rows">
+          {[...rows].reverse().map((r) => (
+            <div key={r.idx} className="row">
+              <div className="row-head">
+                <span className="ts">{shortTs(r.ts)}</span>
+                <span className="mode" data-mode={r.mode_used}>
+                  {r.mode_used}
+                </span>
+                {r.scenario_detected && (
+                  <span className="tag">#{r.scenario_detected}</span>
+                )}
+                {r.optimization_event && (
+                  <span className="tag opt">⚙ {STATUS_TAGS["optimization"]}</span>
+                )}
+                {r.hurry && <span className="tag warn">{STATUS_TAGS["hurry"]}</span>}
+                {r.modified && (
+                  <span className="tag warn">{STATUS_TAGS["modified"]}</span>
+                )}
+                {r.locked && (
+                  <span className="tag warn">{STATUS_TAGS["locked"]}</span>
+                )}
+                {r.accepted && (
+                  <span className="tag ok">{STATUS_TAGS["accepted"]}</span>
+                )}
+                {r.engaged && (
+                  <span className="tag ok">{STATUS_TAGS["engaged"]}</span>
+                )}
+              </div>
+              <pre className="row-body">{r.user_input}</pre>
             </div>
-            <div className="row-body">{c.conclusion}</div>
-            <div className="row-meta">范围：{c.scope}</div>
-          </div>
-        );
-      })}
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-function OptimizationView({ rows }: { rows: OptimizationEntry[] }) {
-  if (rows.length === 0)
-    return <div className="empty">还没有自优化事件。</div>;
-  const recent = [...rows].reverse();
+function CandidatesView({ rows, onClear }: { rows: unknown[]; onClear: () => void }) {
   return (
-    <div className="rows">
-      {recent.map((r, i) => (
-        <div key={i} className="row">
-          <div className="row-head">
-            <span className="ts">{shortTs(r.ts)}</span>
-            <span className={`tag ${r.old_mode === r.new_mode ? "info" : "warn"}`}>
-              {r.old_mode ?? "·"} → {r.new_mode ?? "·"}
-            </span>
-          </div>
-          <div className="row-body">{r.action}</div>
-          <div className="row-meta">
-            信号：<code>{r.signal}</code> · 推断：<code>{r.inferred}</code>
-          </div>
+    <div className="rows-wrap">
+      <div className="rows-toolbar">
+        <span className="rows-toolbar-count">
+          {rows.length > 0 ? `共 ${rows.length} 条` : "暂无记录"}
+        </span>
+        {rows.length > 0 && (
+          <button
+            className="rows-clear-btn"
+            onClick={onClear}
+            title="清空 data/candidates.jsonl（提示词库 / 经验库不受影响）"
+          >
+            🧹 清空沉淀候选
+          </button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <div className="empty">还没有沉淀候选。</div>
+      ) : (
+        <div className="rows">
+          {[...rows].reverse().map((r, i) => {
+            const c = r as { ts?: string; conclusion?: string; category?: string; scope?: string };
+            return (
+              <div key={i} className="row">
+                <div className="row-head">
+                  <span className="ts">{shortTs(c.ts ?? "")}</span>
+                  <span className="tag">#{c.category}</span>
+                </div>
+                <div className="row-body">{c.conclusion}</div>
+                <div className="row-meta">范围：{c.scope}</div>
+              </div>
+            );
+          })}
         </div>
-      ))}
+      )}
+    </div>
+  );
+}
+
+function OptimizationView({ rows, onClear }: { rows: OptimizationEntry[]; onClear: () => void }) {
+  return (
+    <div className="rows-wrap">
+      <div className="rows-toolbar">
+        <span className="rows-toolbar-count">
+          {rows.length > 0 ? `共 ${rows.length} 条` : "暂无记录"}
+        </span>
+        {rows.length > 0 && (
+          <button
+            className="rows-clear-btn"
+            onClick={onClear}
+            title="清空 profile.optimization_log（行为统计不受影响）"
+          >
+            🧹 清空自优化事件
+          </button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <div className="empty">还没有自优化事件。</div>
+      ) : (
+        <div className="rows">
+          {[...rows].reverse().map((r, i) => (
+            <div key={i} className="row">
+              <div className="row-head">
+                <span className="ts">{shortTs(r.ts)}</span>
+                <span className={`tag ${r.old_mode === r.new_mode ? "info" : "warn"}`}>
+                  {r.old_mode ?? "·"} → {r.new_mode ?? "·"}
+                </span>
+              </div>
+              <div className="row-body">{r.action}</div>
+              <div className="row-meta">
+                信号：<code>{r.signal}</code> · 推断：<code>{r.inferred}</code>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

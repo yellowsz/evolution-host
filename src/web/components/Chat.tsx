@@ -5,10 +5,35 @@
 //
 // Each bubble has a "Copy" button (top-right, on hover). Pass
 // `onFeedback` to enable 👍/👎 on assistant bubbles (Phase C polish).
+//
+// v2.4: when an assistant bubble contains an R-C-T-O block, render
+// it inside a highlighted "可交付提示词" frame with a dedicated
+// "📋 复制可用提示词" button that copies ONLY the R-C-T-O body
+// (no teaching / explanations). This makes the deliverable obvious
+// and one-click portable to other LLMs.
 
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage, RctoDiff, LintResult } from "../lib/api";
 import { Markdown } from "./Markdown";
+
+/**
+ * Extract the R-C-T-O block (Role → 自检清单 inclusive) from a
+ * generated reply. Mirrors the server-side `extractRCTO` in
+ * `src/prompt-library.ts` so the frontend shows exactly the same
+ * slice that gets saved to the prompt library.
+ */
+function extractRctoBody(content: string): string | null {
+  const startRe = /^## 🎯 R · 角色\s*$/m;
+  const endRe = /^## ⚠️ (?:自检|自检清单)\s*$/m;
+  const startMatch = startRe.exec(content);
+  if (!startMatch) return null;
+  const tail = content.slice(startMatch.index + 1);
+  const endMatch = endRe.exec(tail);
+  if (!endMatch) return null;
+  const endAbs =
+    startMatch.index + 1 + endMatch.index + endMatch[0].length;
+  return content.slice(startMatch.index, endAbs).trim();
+}
 
 export function Chat({
   messages,
@@ -77,6 +102,7 @@ function Bubble({
   onFeedback?: (i: number, kind: "positive" | "negative") => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [rctoCopied, setRctoCopied] = useState(false);
 
   function copy() {
     try {
@@ -88,17 +114,44 @@ function Bubble({
     }
   }
 
+  // v2.4: when the assistant message contains an R-C-T-O block, we
+  // extract just that body and offer a dedicated "📋 复制可用提示词"
+  // button. The slice mirrors what the prompt library stores, so
+  // copy → paste into any LLM works as a portable prompt.
+  const rctoBody =
+    msg.role === "assistant" ? extractRctoBody(msg.content) : null;
+
+  function copyRcto() {
+    if (!rctoBody) return;
+    try {
+      navigator.clipboard.writeText(rctoBody);
+      setRctoCopied(true);
+      window.setTimeout(() => setRctoCopied(false), 1500);
+    } catch {
+      /* clipboard unavailable */
+    }
+  }
+
   return (
     <div className={`bubble ${msg.role}`}>
       <div className="role">
         {msg.role === "user" ? "你" : "助手"}
         <button
           className="bubble-act"
-          title="复制"
+          title="复制整条消息"
           onClick={copy}
         >
-          {copied ? "✓" : "⧉"}
+          {copied ? "✓ 已复制" : "⧉ 复制"}
         </button>
+        {rctoBody && (
+          <button
+            className="bubble-act bubble-act-rcto"
+            title="只复制 R-C-T-O 提示词主体（不含教学/拆解），可直接粘贴到任意 LLM 使用"
+            onClick={copyRcto}
+          >
+            {rctoCopied ? "✓ 已复制提示词" : "📋 复制可用提示词"}
+          </button>
+        )}
         {onFeedback && (
           <>
             <button
@@ -131,12 +184,63 @@ function Bubble({
         </>
       ) : (
         <div className="content md-content">
-          <Markdown>{msg.content}</Markdown>
+          {rctoBody ? (
+            <RctoDeliverable body={rctoBody} fullContent={msg.content} />
+          ) : (
+            <Markdown>{msg.content}</Markdown>
+          )}
           {msg.rctoLint && <RctoLintView lint={msg.rctoLint} />}
           {msg.rctoDiff && <RctoDiffView diff={msg.rctoDiff} />}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * v2.4: visually highlight the R-C-T-O block inside an assistant
+ * message so the user can immediately see "this is the deliverable".
+ * Renders the R-C-T-O body inside a styled frame, then renders the
+ * post-R-C-T-O content (teaching / explanations) below it.
+ */
+function RctoDeliverable({
+  body,
+  fullContent,
+}: {
+  body: string;
+  fullContent: string;
+}) {
+  const endRe = /^## ⚠️ (?:自检|自检清单)\s*$/m;
+  const startRe = /^## 🎯 R · 角色\s*$/m;
+  const startMatch = startRe.exec(fullContent);
+  const tail = startMatch ? fullContent.slice(startMatch.index + 1) : "";
+  const endMatch = endRe.exec(tail);
+  const endAbs =
+    startMatch && endMatch
+      ? startMatch.index + 1 + endMatch.index + endMatch[0].length
+      : -1;
+  const after = endAbs >= 0 ? fullContent.slice(endAbs).trim() : "";
+
+  return (
+    <>
+      <div className="rcto-deliverable">
+        <div className="rcto-deliverable-head">
+          <span className="rcto-deliverable-tag">🎯 可直接交付的提示词</span>
+          <span className="rcto-deliverable-hint">
+            这是「给其他大模型」用的产物；下面的拆解是给你（人）看的。
+          </span>
+        </div>
+        <div className="rcto-deliverable-body">
+          <Markdown>{body}</Markdown>
+        </div>
+      </div>
+      {after && (
+        <div className="rcto-after">
+          <div className="rcto-after-head">💡 教学 / 拆解（人看，不复制）</div>
+          <Markdown>{after}</Markdown>
+        </div>
+      )}
+    </>
   );
 }
 

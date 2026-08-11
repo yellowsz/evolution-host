@@ -123,6 +123,197 @@ export function initState(): HostState {
   };
 }
 
+// ─── Free-chat (independent of the prompt framework) ──────────────
+// v2.4: a parallel code path used by the "💬 聊天模式" UI. Deliberately
+// DOES NOT touch profile, behavior_stats, optimization_log, locked_modules,
+// experience, calibration, R-C-T-O extraction, sedment candidates, or
+// self-optimization. The model is invoked directly with a minimal system
+// prompt and the raw conversation history. Same provider config as the
+// prompt-mode (the user's API key in data/provider.json).
+export interface ChatState {
+  history: Array<{ role: "user" | "assistant"; content: string }>;
+}
+
+export function initChatState(): ChatState {
+  return { history: [] };
+}
+
+const CHAT_SYSTEM_PROMPT = `你是用户的闲聊助手，可以自由回答任何问题；没有特定框架或行为约束。\n当前日期：{DATE}\n请用简洁、自然、口语化的中文回答，除非用户用其他语言提问。`;
+
+function buildChatSystemPrompt(): string {
+  return CHAT_SYSTEM_PROMPT.replace(
+    "{DATE}",
+    new Date().toISOString().slice(0, 10),
+  );
+}
+
+/**
+ * Synchronous chat reply. No streaming; no prompt-framework side effects.
+ * Pushes (user, assistant) onto state.history on success.
+ */
+export async function onChatMessage(
+  state: ChatState,
+  userInput: string,
+  images?: ImageAttachment[],
+): Promise<string> {
+  const prompt = buildChatSystemPrompt();
+  const cfg = loadProviderConfig();
+  const backendMode = cfg.provider;
+  const activeModel = cfg.model;
+  const userMessage = buildVisionMessage(userInput, images, "openai");
+  let reply = "";
+  if (backendMode === "deepseek" && cfg.apiKey) {
+    const base = cfg.baseUrl || defaultBaseUrl("deepseek");
+    const resp = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: activeModel,
+        max_tokens: 4096,
+        temperature: 0.7,
+        messages: [
+          { role: "system", content: prompt },
+          ...state.history,
+          userMessage,
+        ],
+      }),
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => "");
+      throw new Error(
+        `DeepSeek ${resp.status} ${resp.statusText}: ${errBody.slice(0, 200)}`,
+      );
+    }
+    const data = (await resp.json()) as {
+      choices: Array<{ message?: { content?: string } }>;
+    };
+    reply = data.choices?.[0]?.message?.content ?? "";
+  } else if (backendMode === "anthropic" && cfg.apiKey) {
+    const client = getAnthropicClient(cfg.apiKey);
+    const userBlock = buildVisionMessage(userInput, images, "anthropic");
+    const resp = await client.messages.create({
+      model: activeModel,
+      max_tokens: 4096,
+      system: prompt,
+      messages: [
+        ...state.history,
+        userBlock,
+      ] as any,
+    });
+    reply = resp.content[0].type === "text" ? resp.content[0].text : "";
+  } else {
+    // mock fallback — echo with a small prefix so the user can tell mock
+    // chat from real chat in the bubble.
+    const imgPrefix = images && images.length > 0
+      ? `[收到 ${images.length} 张图片] `
+      : "";
+    reply = `${imgPrefix}（mock 回复）你说：${userInput}`;
+  }
+  state.history.push({ role: "user", content: userInput });
+  state.history.push({ role: "assistant", content: reply });
+  return reply;
+}
+
+/**
+ * Streaming chat reply. Same isolation as onChatMessage. Streams tokens
+ * via the supplied `onToken` callback.
+ */
+export async function onChatMessageStream(
+  state: ChatState,
+  userInput: string,
+  onToken: (chunk: string) => void,
+  signal?: AbortSignal,
+  images?: ImageAttachment[],
+): Promise<{ reply: string }> {
+  const prompt = buildChatSystemPrompt();
+  const cfg = loadProviderConfig();
+  const backendMode = cfg.provider;
+  const activeModel = cfg.model;
+  let reply = "";
+
+  if (backendMode === "deepseek" && cfg.apiKey) {
+    const base = cfg.baseUrl || defaultBaseUrl("deepseek");
+    const userMessage = buildVisionMessage(userInput, images, "openai");
+    const resp = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: activeModel,
+        max_tokens: 4096,
+        temperature: 0.7,
+        stream: true,
+        messages: [
+          { role: "system", content: prompt },
+          ...state.history,
+          userMessage,
+        ],
+      }),
+    });
+    if (!resp.ok || !resp.body) {
+      const errBody = await resp.text().catch(() => "");
+      throw new Error(
+        `DeepSeek ${resp.status} ${resp.statusText}: ${errBody.slice(0, 200)}`,
+      );
+    }
+    reply = await streamFromSseBody(resp.body, onToken, signal);
+  } else if (backendMode === "anthropic" && cfg.apiKey) {
+    const client = getAnthropicClient(cfg.apiKey);
+    const userBlock = buildVisionMessage(userInput, images, "anthropic");
+    const collected: string[] = [];
+    const stream = client.messages.stream({
+      model: activeModel,
+      max_tokens: 4096,
+      system: prompt,
+      messages: [
+        ...state.history,
+        userBlock,
+      ] as any,
+    });
+    if (signal) {
+      const onAbort = () => {
+        try {
+          stream.controller?.abort();
+        } catch {
+          /* ignore */
+        }
+      };
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    for await (const ev of stream) {
+      if (
+        ev.type === "content_block_delta" &&
+        "delta" in ev &&
+        (ev.delta as any)?.type === "text_delta" &&
+        typeof (ev.delta as any).text === "string"
+      ) {
+        const t = (ev.delta as any).text as string;
+        collected.push(t);
+        onToken(t);
+      }
+    }
+    reply = collected.join("");
+  } else {
+    // mock: emit whole reply in one chunk
+    const imgPrefix = images && images.length > 0
+      ? `[收到 ${images.length} 张图片] `
+      : "";
+    reply = `${imgPrefix}（mock 回复）你说：${userInput}`;
+    onToken(reply);
+  }
+
+  state.history.push({ role: "user", content: userInput });
+  state.history.push({ role: "assistant", content: reply });
+  return { reply };
+}
+
 export async function onUserMessage(
   state: HostState,
   userInput: string,

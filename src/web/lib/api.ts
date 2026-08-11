@@ -204,6 +204,10 @@ export const api = {
     getJSON<unknown[]>("/api/logs/candidates", signal),
   logsOptimization: (signal?: AbortSignal) =>
     getJSON<OptimizationEntry[]>("/api/logs/optimization", signal),
+  clearLogs: (
+    kind: "interactions" | "candidates" | "optimization" | "all",
+  ) =>
+    postJSON<{ ok: true; targets: string[] }>("/api/logs/clear", { kind }),
 
   // ── conversations (Phase C) ──────────────────────────────────
   conversations: (signal?: AbortSignal) =>
@@ -320,6 +324,130 @@ export const api = {
       "DELETE",
       undefined,
     ),
+
+  // ── free chat (v2.4: independent of prompt framework) ────────
+  chatHistory: (signal?: AbortSignal) =>
+    getJSON<ChatMessage[]>("/api/chat/history", signal),
+  chatReset: () => postJSON<{ ok: true }>("/api/chat/reset", {}),
+  chatSend: (content: string, images?: string[]) =>
+    postJSON<{ reply: string }>("/api/chat/message", { content, images }),
+  chatStream: (
+    content: string,
+    handlers: {
+      onToken: (cumulative: string) => void;
+      onDone?: (payload: { reply: string }) => void;
+      onError?: (msg: string) => void;
+    },
+    images?: string[],
+  ): { promise: Promise<void>; cancel: () => void } => {
+    const ac = new AbortController();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    };
+    let buf = "";
+    let cancelled = false;
+    let settle!: (kind: "resolve" | "reject", err?: Error) => void;
+    let settled = false;
+    const promise = new Promise<void>((res, rej) => {
+      settle = (kind, err) => {
+        if (settled) return;
+        settled = true;
+        if (kind === "reject" && err) rej(err);
+        else res();
+      };
+    });
+
+    (async () => {
+      let outcome: "ok" | "abort" | "error" = "ok";
+      let errorMsg = "";
+      try {
+        const resp = await fetch("/api/chat/stream", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ content, images }),
+          signal: ac.signal,
+        });
+        if (!resp.ok || !resp.body) {
+          outcome = "error";
+          errorMsg = `HTTP ${resp.status}`;
+        } else {
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          while (true) {
+            if (cancelled) {
+              outcome = "abort";
+              break;
+            }
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            let nl: number;
+            let cumulative = "";
+            while ((nl = buf.indexOf("\n\n")) !== -1) {
+              const frame = buf.slice(0, nl);
+              buf = buf.slice(nl + 2);
+              for (const line of frame.split("\n")) {
+                if (!line.startsWith("data:")) continue;
+                const payload = line.slice(5).trim();
+                if (!payload) continue;
+                try {
+                  const ev = JSON.parse(payload);
+                  if (ev.type === "token" && typeof ev.data === "string") {
+                    cumulative += ev.data;
+                    handlers.onToken(cumulative);
+                  } else if (ev.type === "done") {
+                    handlers.onDone?.({ reply: ev.reply });
+                  } else if (ev.type === "error") {
+                    outcome = "error";
+                    errorMsg = ev.message ?? "stream error";
+                  }
+                } catch {
+                  /* ignore malformed frame */
+                }
+              }
+            }
+          }
+        }
+      } catch (e) {
+        const msg = (e as Error)?.message ?? String(e);
+        if (
+          (e as Error)?.name === "AbortError" ||
+          cancelled ||
+          msg.toLowerCase().includes("abort")
+        ) {
+          outcome = "abort";
+        } else {
+          outcome = "error";
+          errorMsg = msg;
+        }
+      } finally {
+        if (outcome === "abort") {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          settle("reject", err);
+        } else if (outcome === "error") {
+          handlers.onError?.(errorMsg);
+          settle("reject", new Error(errorMsg));
+        } else {
+          settle("resolve");
+        }
+      }
+    })();
+
+    return {
+      promise,
+      cancel: () => {
+        if (cancelled) return;
+        cancelled = true;
+        try {
+          ac.abort();
+        } catch {
+          /* noop */
+        }
+      },
+    };
+  },
 
   // ── R-C-T-O templates (built-in) ────────────────────────────
   rctoTemplates: (signal?: AbortSignal) =>
